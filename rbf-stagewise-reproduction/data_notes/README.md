@@ -1,0 +1,1 @@
+Datasets are not redistributed. UCI sources: Concrete Compressive Strength, Airfoil Self-Noise, Auto MPG (6 numeric columns: cylinders, displacement, horsepower, weight, acceleration, model year; 6 natural NaNs in horsepower), Automobile (imports-85, 15 numeric columns, target price, 201 rows with price), Wine Quality (red).

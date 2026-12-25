@@ -1,0 +1,13 @@
+design,method,rmse_repro,se,rmse_paper,n_replicates
+linear,fsig,0.936,0.012,0.938,20
+linear,imp,0.981,0.014,0.971,20
+linear,mean,0.974,0.015,0.965,20
+linear,cov,1.007,0.015,1.002,20
+nonlinear,fsig,1.833,0.026,1.837,20
+nonlinear,imp,1.11,0.013,1.096,20
+nonlinear,mean,1.054,0.012,1.042,20
+nonlinear,cov,1.095,0.013,1.086,20
+unequal,fsig,1.263,0.009,1.263,20
+unequal,imp,0.983,0.007,1.0,20
+unequal,mean,0.804,0.008,0.827,20
+unequal,cov,0.863,0.007,0.889,20

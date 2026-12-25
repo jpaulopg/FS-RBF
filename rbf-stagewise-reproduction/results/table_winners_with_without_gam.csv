@@ -1,0 +1,15 @@
+data,setting,best_with_gam,best_without_gam
+Airfoil,Block,histgb,histgb
+Airfoil,MCAR/MAR,histgb,histgb
+AutoMPG,Block,mean,mean
+AutoMPG,MCAR/MAR,gam,mean
+Automobile,Block,cov,cov
+Automobile,MCAR/MAR,gam,cov
+Automobile,Natural,gam,mask
+Concrete,Block,histgb,histgb
+Concrete,MCAR/MAR,gam,histgb
+RedWine,Block,mean,mean
+RedWine,MCAR/MAR,mean,mean
+linear,MCAR/MAR,fsig,fsig
+nonlinear,MCAR/MAR,gam,mean
+unequal,MCAR/MAR,gam,histgb

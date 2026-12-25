@@ -1,0 +1,357 @@
+\documentclass[review]{elsarticle}
+
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,graphicx,hyperref}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Cov}{\mathrm{Cov}}
+\newcommand{\Ind}{\mathcal{I}}
+\newcommand{\mb}[1]{\mathbf{#1}}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{remark}\newtheorem{remark}{Remark}
+
+\journal{Journal Name (to be defined)}
+
+\begin{document}
+\begin{frontmatter}
+
+\title{Sparse regression with incomplete data through expected sufficient statistics under a joint Gaussian mixture}
+
+\author[aff1]{First Author}
+\author[aff1]{Second Author}
+\address[aff1]{Department, University, City, Country}
+
+\begin{abstract}
+Sparse linear regression methods such as the lasso, LARS and the elastic net depend on the data only through the Gram matrix $\mb{X}^\top\mb{X}$ and the vector $\mb{X}^\top\mb{y}$. We exploit this fact to handle training sets with missing feature values: a Gaussian mixture model (GMM) is fitted by EM to the incomplete data, the expected complete-data statistics are computed in closed form, and LARS or the elastic net is run on them. This generalises the forward stagewise regression for incomplete data with a GMM (FSIG), which uses the same idea for a single solver. We show that the way the expectation is taken matters: conditioning on the observed features only while correcting the Gram matrix for the imputation uncertainty makes the estimating equations biased towards zero, whereas conditioning on the observed features \emph{and} the response, or using conditional-mean imputation without the correction, is consistent. Experiments on seven real datasets and six synthetic scenarios show that the corrected estimator is competitive with multiple imputation and conditional-mean imputation, and clearly better in some settings (high missing rates, mixture-structured data, moderate dimension). The number of Gaussian components is selected with AIC or BIC; BIC tends to under-select when the sample is small and the missing rate is high. The approach degrades when the dimension is large relative to the sample size.
+\end{abstract}
+
+\begin{keyword}
+missing data \sep sparse regression \sep least angle regression \sep elastic net \sep Gaussian mixture model \sep expectation--maximisation
+\end{keyword}
+
+\end{frontmatter}
+
+\section{Introduction}
+Real regression datasets are frequently incomplete. A common practice is to impute the missing entries and then train a standard learner, but the imputer is designed independently of the learner and its uncertainty is discarded. An alternative is to redesign the learner so that it handles the missing values directly. Veras et al.~\cite{Veras2019} followed this route for sparse linear models: their method, FSIG, adapts the forward stagewise regression (FSR) algorithm by replacing the correlation between each feature and the residual by its expectation under a GMM fitted to the incomplete data.
+
+FSR is only one of several sparse regression algorithms, and it has a particular property that makes the adaptation simple: it uses the data only through inner products. The same holds for LARS~\cite{Efron2004}, the lasso in covariance form~\cite{Tibshirani1996}, the elastic net~\cite{Zou2005}, ridge regression, partial least squares and several others. The first question we ask is therefore whether the FSIG idea extends to other regression models; the second is whether the particular expectation used by FSIG is the right one.
+
+\textbf{Contributions.} (i) We formulate sparse regression with missing data as the optimisation of the expected squared loss, which depends on the data only through expected sufficient statistics $(\tilde{\mb{G}},\hat{\mb{c}})$, and run LARS and the elastic net on them (Section~\ref{sec:method}). (ii) We prove that the statistics must be computed consistently: depending on whether the expectation conditions on the observed features only or also on the response, and on whether the conditional covariance enters the Gram matrix, the population normal equations are unbiased, attenuated or inflated (Proposition~\ref{prop:bias}). The estimating equations used by FSIG fall in the attenuated case. (iii) We select the number of Gaussians with AIC or BIC and study their behaviour. (iv) We evaluate the approach on seven real datasets and six controlled synthetic scenarios that isolate its properties and limitations (Section~\ref{sec:exp}).
+
+\section{Background and related work}
+\paragraph{Sparse regression.} The lasso~\cite{Tibshirani1996} minimises the squared loss plus an $\ell_1$ penalty; LARS~\cite{Efron2004} computes the whole piecewise-linear path and, with a small modification, the lasso path; the elastic net~\cite{Zou2005} adds an $\ell_2$ penalty. FSR moves the coefficient of the most correlated feature by a small step $\epsilon$ at each iteration and approximates the (monotone) lasso path as $\epsilon\to0$~\cite{Hastie2007}.
+
+\paragraph{Missing data.} We assume data missing completely at random (MCAR) or at random (MAR)~\cite{Rubin1976,LittleRubin2019}. Listwise deletion (LWD) discards incomplete rows; imputation methods, such as multiple imputation by chained equations~\cite{vanBuuren2011}, fill the entries before learning. Ghahramani and Jordan~\cite{Ghahramani1994} proposed fitting a joint Gaussian mixture to inputs and outputs by EM to learn from incomplete data. For regression with missing or noisy covariates, Loh and Wainwright~\cite{Loh2012} replace the Gram matrix by an unbiased surrogate, which may be indefinite and makes the problem non-convex; St\"adler and B\"uhlmann~\cite{Stadler2012} use EM for sparse regression with a Gaussian model. In the same line as the present work, expected distances and kernels under a GMM were used for kernel and distance-based methods~\cite{Mesquita2017,Eirola2014,Mesquita2019}, and the response of the first neural layer to a GMM input was derived in closed form~\cite{Smieja2018}. The Bayes-optimal predictor under missing values is generally piecewise linear in the observed pattern~\cite{LeMorvan2020}, so any single linear model trained on incomplete data is an approximation.
+
+\paragraph{FSIG.} Veras et al.~\cite{Veras2019} (see also~\cite{Veras2017}) fit a GMM by EM to $\mb{X}$ and replace the FSR correlation by $\E[\mb{X}_j^\top\mb{r}]=\sum_i\big(\E[x_{ij}]y_i-\sum_k\theta_k(\E[x_{ij}]\E[x_{ik}]+\Cov[x_{ij},x_{ik}])\big)$, with the expectations and covariances of the missing entries given by the GMM conditioned on the observed ones. Their experiments compare FSIG with LWD, mean imputation, conditional-mean imputation and incomplete-case $k$NN, with 2/3--1/3 splits repeated 500 times.
+
+\section{Method}\label{sec:method}
+\subsection{Setting}
+Let $\{(\mb{x}_i,y_i)\}_{i=1}^N$ with $\mb{x}_i\in\mathbb{R}^P$ partially observed: $O_i$ and $M_i$ denote the observed and missing indices, and $y_i$ is always observed. We assume $y_i=\mb{x}_i^\top\theta^\star+\varepsilon_i$ with $\E[\varepsilon_i\mid\mb{x}_i]=0$, and missingness at random. The ideal estimator would use the complete-data statistics $\mb{G}=\sum_i\mb{x}_i\mb{x}_i^\top$ and $\mb{c}=\sum_i\mb{x}_iy_i$.
+
+\subsection{Expected sufficient statistics}
+Let $\Ind_i$ be the information we condition on, either the observed features, $\Ind_i=\{\mb{x}_{i,O}\}$, or the observed features and the response, $\Ind_i=\{\mb{x}_{i,O},y_i\}$. Define
+\begin{equation}
+\hat{\mb{x}}_i=\E[\mb{x}_i\mid\Ind_i],\qquad \mb{S}_i=\Cov[\mb{x}_i\mid\Ind_i]\ (\text{zero outside }M_i\times M_i),
+\end{equation}
+\begin{equation}
+\hat{\mb{G}}=\sum_i\hat{\mb{x}}_i\hat{\mb{x}}_i^\top,\quad \tilde{\mb{G}}=\hat{\mb{G}}+\sum_i\mb{S}_i=\sum_i\E[\mb{x}_i\mb{x}_i^\top\mid\Ind_i],\quad \hat{\mb{c}}=\sum_i\hat{\mb{x}}_iy_i.
+\end{equation}
+The expected squared loss is
+\begin{equation}\label{eq:expl}
+\E\big[\|\mb{y}-\mb{X}\theta\|^2\mid\Ind\big]=\theta^\top\tilde{\mb{G}}\theta-2\hat{\mb{c}}^\top\theta+\mb{y}^\top\mb{y}=\|\mb{y}-\hat{\mb{X}}\theta\|^2+\theta^\top\Big(\sum_i\mb{S}_i\Big)\theta ,
+\end{equation}
+i.e. the loss of the conditional-mean imputation plus a data-dependent Tikhonov term that penalises coefficients on features that are uncertain~\cite{Bishop1995}. Since $\tilde{\mb{G}}$ is a sum of conditional second moments, it is positive semidefinite and the problem remains convex.
+
+We call four estimators by the pair (statistic, conditioning): \emph{plug-in} uses $\hat{\mb{G}}$ and \emph{expected} uses $\tilde{\mb{G}}$; the conditioning set is $\mb{x}_O$ (\textquotedblleft{}X\textquotedblright{}) or $(\mb{x}_O,y)$ (\textquotedblleft{}+y\textquotedblright{}). The statistics used in the FSIG correlation (Eq.~(8) of~\cite{Veras2019}) are \textquotedblleft{}expected, X\textquotedblright{}; conditional-mean imputation (CMI) is \textquotedblleft{}plug-in, X\textquotedblright{}; our proposal is \textquotedblleft{}expected, +y\textquotedblright{}.
+
+\begin{proposition}\label{prop:bias}
+Assume the conditional distributions used to compute $\hat{\mb{x}}_i$ and $\mb{S}_i$ are the true ones, $\mb{G}^\star=\E[\mb{x}\mb{x}^\top]\succ0$, and let $\bar{\mb{\Sigma}}=\E[\mb{S}]$ for $\Ind=\{\mb{x}_O\}$ and $\bar{\mb{\Sigma}}_y=\E[\mb{S}]$ for $\Ind=\{\mb{x}_O,y\}$. As $N\to\infty$, the solutions of the normal equations $\hat{\mb{G}}\theta=\hat{\mb{c}}$ or $\tilde{\mb{G}}\theta=\hat{\mb{c}}$ converge to
+\begin{center}\small
+\begin{tabular}{lll}
+\toprule
+ & conditioning on $\mb{x}_O$ & conditioning on $(\mb{x}_O,y)$\\
+\midrule
+plug-in ($\hat{\mb{G}}$) & $\theta^\star$ & $(\mb{I}-\mb{G}^{\star-1}\bar{\mb{\Sigma}}_y)^{-1}\theta^\star$ (inflated)\\
+expected ($\tilde{\mb{G}}$) & $(\mb{I}-\mb{G}^{\star-1}\bar{\mb{\Sigma}})\theta^\star$ (attenuated) & $\theta^\star$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The eigenvalues of $\mb{I}-\mb{G}^{\star-1}\bar{\mb{\Sigma}}$ lie in $[0,1]$ and those of $(\mb{I}-\mb{G}^{\star-1}\bar{\mb{\Sigma}}_y)^{-1}$ are at least one.
+\end{proposition}
+\begin{proof}
+By the law of total covariance, $\E[\mb{x}\mb{x}^\top]=\E[\hat{\mb{x}}\hat{\mb{x}}^\top]+\E[\mb{S}]$, so $\hat{\mb{G}}/N\to\mb{G}^\star-\bar{\mb{\Sigma}}$ and $\tilde{\mb{G}}/N\to\mb{G}^\star$ (with $\bar{\mb{\Sigma}}_y$ in the second column). For $\hat{\mb{c}}/N=\frac1N\sum_i\hat{\mb{x}}_iy_i$: if $\Ind=\{\mb{x}_O\}$, $\E[\hat{\mb{x}}y]=\E[\hat{\mb{x}}\mb{x}^\top]\theta^\star=\E[\hat{\mb{x}}\hat{\mb{x}}^\top]\theta^\star=(\mb{G}^\star-\bar{\mb{\Sigma}})\theta^\star$, because $\E[\varepsilon\mid\mb{x},\Ind]=0$. If $\Ind=\{\mb{x}_O,y\}$, $y$ is in the conditioning set and $\E[\hat{\mb{x}}y]=\E[\mb{x}y]=\mb{G}^\star\theta^\star$. Substituting in the four combinations gives the table. Since $\mb{0}\preceq\bar{\mb{\Sigma}}\preceq\mb{G}^\star$, the matrix $\mb{G}^{\star-1/2}(\mb{G}^\star-\bar{\mb{\Sigma}})\mb{G}^{\star-1/2}$ has eigenvalues in $[0,1]$, which gives the last statement (the inflated case is its inverse).
+\end{proof}
+
+\begin{remark}
+The correlation of FSIG, $\E[\mb{X}_j^\top\mb{r}]$, uses $\sum_i\E[x_{ij}]y_i$ and adds the covariance to the Gram term: it is the \textquotedblleft{}expected, X\textquotedblright{} cell. Any algorithm that solves the estimating equations from these statistics, with or without early stopping, inherits the attenuation; Proposition~\ref{prop:bias} is a statement about the statistics, not about FSR itself. Both consistent cells are valid; conditioning on $y$ makes $\bar{\mb{\Sigma}}_y\preceq\bar{\mb{\Sigma}}$, i.e.\ less uncertain imputations, at the price of a model of the joint $(\mb{x},y)$ with $P{+}1$ dimensions.
+\end{remark}
+
+\subsection{GMM with missing data}
+We model $\mb{z}=(\mb{x},y)$ (or $\mb{x}$ alone for the \textquotedblleft{}X\textquotedblright{} variants) by a GMM $\sum_{k=1}^Kw_k\mathcal{N}(\mu_k,\Sigma_k)$ fitted by EM with missing entries. For a row with observed set $O$, the E-step computes $\log\mathcal{N}(\mb{z}_O\mid\mu_{k,O},\Sigma_{k,OO})$, the posterior responsibilities $r_{ik}=p(k\mid\mb{z}_{i,O})$ and, for each component, $\tilde\mu_{ik}=\mu_{k,M}+\Sigma_{k,MO}\Sigma_{k,OO}^{-1}(\mb{z}_{i,O}-\mu_{k,O})$ and $\tilde\Sigma_{k}=\Sigma_{k,MM}-\Sigma_{k,MO}\Sigma_{k,OO}^{-1}\Sigma_{k,OM}$. The M-step updates $w_k,\mu_k$ and $\Sigma_k$ from the expected first and second moments (plus $\tilde\Sigma_k$), with a ridge $\rho\mb{I}$ on $\Sigma_k$ for stability. The final per-row statistics are the mixtures
+\begin{equation}
+\hat{\mb{x}}_i=\sum_kr_{ik}\hat{\mb{x}}_{ik},\qquad \E[\mb{x}_i\mb{x}_i^\top\mid\Ind_i]=\sum_kr_{ik}\big(\hat{\mb{x}}_{ik}\hat{\mb{x}}_{ik}^\top+\tilde{\mb{\Sigma}}_{ik}\big).
+\end{equation}
+Note that the mixture weights are the \emph{posterior} responsibilities $r_{ik}$, not the prior $w_k$. The number of components $K$ is chosen among $1,\dots,K_{\max}$ by minimising $\mathrm{AIC}=-2\ell+2\nu$ or $\mathrm{BIC}=-2\ell+\nu\ln N$~\cite{Akaike1974,Schwarz1978}, with $\nu=KD(D+3)/2+K-1$ free parameters, $D$ being the dimension of the modelled vector.
+
+\subsection{LARS and elastic net on expected statistics}
+Standardisation uses the expected statistics (mean of $\hat{\mb{x}}_i$; variance from $\mathrm{diag}(\tilde{\mb{G}})/N$). With $\mb{G}=\tilde{\mb{G}}/N$ and $\mb{c}=\hat{\mb{c}}/N$ (centred and scaled), we solve
+\begin{equation}
+\min_\theta\ \tfrac12\theta^\top(\mb{G}+\lambda_2\mb{I})\theta-\mb{c}^\top\theta+\lambda_1\|\theta\|_1,
+\end{equation}
+which is the (naive) elastic net, and the lasso for $\lambda_2=0$. The solution path is piecewise linear in $\lambda_1$. Starting at $\lambda_1^{\max}=\|\mb{c}\|_\infty$, with active set $A$ and signs $s=\mathrm{sign}(\mb{c}-\mb{G}\theta)_A$, the direction is $w=(\mb{G}_{AA}+\lambda_2\mb{I})^{-1}s$ and $\mb{a}=(\mb{G}+\lambda_2\mb{I})_{\cdot A}w$; a variable $j\notin A$ enters after a step $\gamma=\min^+\{(\lambda-C_j)/(1-a_j),(\lambda+C_j)/(1+a_j)\}$, with $C=\mb{c}-(\mb{G}+\lambda_2\mb{I})\theta$, and an active coefficient is dropped when it crosses zero ($\gamma=-\theta_j/w_j>0$, the lasso modification). Only $\mb{G}$ and $\mb{c}$ are used; the cost of the path is that of the usual LARS in covariance form, $O(P^3)$ per knot after forming $\mb{G}$ in $O(NP^2)$. We validated this implementation against \texttt{lars\_path\_gram} and \texttt{ElasticNet} of scikit-learn on complete data (maximum coefficient difference below $10^{-10}$).
+
+The hyper-parameters $(\lambda_1,\lambda_2)$ are chosen by 5-fold cross-validation using the per-row statistics: the validation loss of a fold is $\theta^\top\tilde{\mb{G}}_v\theta-2\hat{\mb{c}}_v^\top\theta+\overline{y^2}_v$, the \emph{expected} validation loss under the same model. The same recipe applies to any solver that uses only $(\mb{G},\mb{c})$ (ridge, PLS, OMP, group lasso, stagewise regression); the kernel analogue replaces $\mb{K}$ by $\bar{\mb{K}}_{ij}=\E[k(\mb{x}_i,\mb{x}_j)]$ for $i\ne j$ and $\E[k(\mb{x}_i,\mb{x}_i)]$ on the diagonal, which is the Gram matrix of the mean embeddings plus a non-negative diagonal, hence PSD.
+
+\section{Experiments}\label{sec:exp}
+\subsection{Setup}
+\paragraph{Methods.} All methods share the same LARS/elastic-net solver and cross-validation grid ($\lambda_2\in\{0,0.05,0.2\}$, 40 values of $\lambda_1/\lambda_1^{\max}$ log-spaced from $1$ to $10^{-3}$). \textbf{Oracle}: trained on the complete training data. \textbf{LWD}: complete rows only (omitted if fewer than $\max(20,2P)$). \textbf{MICE}: scikit-learn's \texttt{IterativeImputer} (Bayesian ridge) on the features, then the solver. \textbf{CMI}: conditional-mean imputation with a GMM on $\mb{x}$ (plug-in, X). \textbf{Exp-X}: the statistics of Eq.~(8) of~\cite{Veras2019} (expected, X), solved by LARS/elastic net with cross-validation. \textbf{Plug+y}: plug-in with the GMM on $(\mb{x},y)$. \textbf{Ours}: expected, +y, with $K$ by BIC (\textquotedblleft{}Ours (BIC)\textquotedblright{}) or AIC (\textquotedblleft{}Ours (AIC)\textquotedblright{}). \emph{The original FSR iteration of FSIG was not run:} Exp-X reproduces its statistics but not its algorithm or stopping rule.
+
+\paragraph{Protocol and metrics.} As in~\cite{Veras2019}, each repetition draws a random 2/3--1/3 split; missing entries are injected completely at random into the training features only; the test set is complete. Features and response are standardised with training statistics. The metrics are the test NMSE (mean squared error divided by the variance of the target; on synthetic data, against the noiseless function) and the EDBM, the Euclidean distance between the coefficients and those of the oracle. We use fewer repetitions than the 500 of~\cite{Veras2019}: 30 (Iris, Wine, Diabetes), 15 (Breast cancer), 20 (Glass), 12 (Concrete) and 10 (Vehicle). EM runs at most 40 iterations (tolerance $10^{-4}$) with $\rho=10^{-2}$; $K\in\{1,2\}$ by BIC for the first four datasets and $K\in\{1,2,3\}$ by BIC and AIC for the last three. Standard errors are over repetitions.
+
+\paragraph{Datasets.} Seven datasets (Table~\ref{tab:real30}). Targets that are not the usual regression target were chosen by us: Wine, alcohol content from the other twelve attributes; Iris, petal width from the first three; Breast cancer, mean concavity from the other 29; Glass, refractive index from the eight oxide contents; Vehicle, scaled radius of gyration from the other 17 silhouette features. Diabetes (disease progression) and Concrete (compressive strength) use their standard targets.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Test NMSE (mean$_{\pm\text{s.e.}}$) on real datasets with 30\% MCAR in the training features. Bold: best incompleteness-aware method (oracle excluded). \textquotedblleft{}--\textquotedblright{}: LWD infeasible (fewer than $\max(20,2P)$ complete rows) in at least one repetition, or AIC not run.}\label{tab:real30}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccccc}
+\toprule
+Dataset & $N\times P$ & Oracle & LWD & MICE & CMI & Exp-X & Plug+y & Ours (BIC) & Ours (AIC) \\
+\midrule
+Iris & 150$\times$3 & 0.068 & 0.079{\tiny$\pm$0.004} & 0.077{\tiny$\pm$0.004} & 0.075{\tiny$\pm$0.004} & 0.096{\tiny$\pm$0.004} & \textbf{0.070{\tiny$\pm$0.003}} & 0.072{\tiny$\pm$0.004} & -- \\
+Wine & 178$\times$12 & 0.493 & -- & 0.513{\tiny$\pm$0.011} & \textbf{0.500{\tiny$\pm$0.011}} & 0.515{\tiny$\pm$0.010} & 0.616{\tiny$\pm$0.039} & 0.526{\tiny$\pm$0.018} & -- \\
+Diabetes & 442$\times$10 & 0.524 & -- & 0.534{\tiny$\pm$0.008} & \textbf{0.529{\tiny$\pm$0.008}} & 0.534{\tiny$\pm$0.006} & 0.579{\tiny$\pm$0.013} & 0.532{\tiny$\pm$0.008} & -- \\
+Breast cancer & 569$\times$29 & 0.020 & -- & 0.026{\tiny$\pm$0.001} & 0.025{\tiny$\pm$0.001} & 0.025{\tiny$\pm$0.001} & 0.024{\tiny$\pm$0.001} & \textbf{0.022{\tiny$\pm$0.000}} & -- \\
+Glass & 214$\times$8 & 0.159 & -- & 0.216{\tiny$\pm$0.017} & 0.244{\tiny$\pm$0.025} & 0.230{\tiny$\pm$0.019} & 0.222{\tiny$\pm$0.022} & \textbf{0.196{\tiny$\pm$0.017}} & 0.209{\tiny$\pm$0.020} \\
+Concrete & 1030$\times$8 & 0.403 & 0.510{\tiny$\pm$0.023} & 0.425{\tiny$\pm$0.010} & 0.410{\tiny$\pm$0.009} & 0.435{\tiny$\pm$0.006} & 0.428{\tiny$\pm$0.011} & \textbf{0.407{\tiny$\pm$0.009}} & 0.407{\tiny$\pm$0.009} \\
+Vehicle & 846$\times$17 & 0.081 & -- & 0.088{\tiny$\pm$0.003} & \textbf{0.086{\tiny$\pm$0.005}} & 0.095{\tiny$\pm$0.003} & 0.086{\tiny$\pm$0.005} & 0.086{\tiny$\pm$0.004} & 0.086{\tiny$\pm$0.004} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Same as Table~\ref{tab:real30} with 50\% MCAR.}\label{tab:real50}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccccc}
+\toprule
+Dataset & $N\times P$ & Oracle & LWD & MICE & CMI & Exp-X & Plug+y & Ours (BIC) & Ours (AIC) \\
+\midrule
+Iris & 150$\times$3 & 0.068 & -- & 0.092{\tiny$\pm$0.004} & 0.085{\tiny$\pm$0.004} & 0.175{\tiny$\pm$0.007} & \textbf{0.076{\tiny$\pm$0.004}} & 0.079{\tiny$\pm$0.004} & -- \\
+Wine & 178$\times$12 & 0.493 & -- & 0.734{\tiny$\pm$0.161} & \textbf{0.560{\tiny$\pm$0.031}} & 0.576{\tiny$\pm$0.012} & 1.149{\tiny$\pm$0.089} & 0.612{\tiny$\pm$0.024} & -- \\
+Diabetes & 442$\times$10 & 0.524 & -- & 0.553{\tiny$\pm$0.011} & 0.546{\tiny$\pm$0.010} & 0.568{\tiny$\pm$0.006} & 0.739{\tiny$\pm$0.025} & \textbf{0.544{\tiny$\pm$0.010}} & -- \\
+Breast cancer & 569$\times$29 & 0.020 & -- & 0.043{\tiny$\pm$0.003} & 0.040{\tiny$\pm$0.004} & 0.038{\tiny$\pm$0.001} & 0.034{\tiny$\pm$0.002} & \textbf{0.027{\tiny$\pm$0.001}} & -- \\
+Glass & 214$\times$8 & 0.159 & -- & 0.349{\tiny$\pm$0.056} & 0.372{\tiny$\pm$0.046} & 0.340{\tiny$\pm$0.021} & 0.278{\tiny$\pm$0.034} & \textbf{0.237{\tiny$\pm$0.025}} & 0.255{\tiny$\pm$0.030} \\
+Concrete & 1030$\times$8 & 0.403 & -- & 0.457{\tiny$\pm$0.008} & 0.423{\tiny$\pm$0.009} & 0.528{\tiny$\pm$0.007} & 0.483{\tiny$\pm$0.017} & \textbf{0.419{\tiny$\pm$0.009}} & 0.419{\tiny$\pm$0.009} \\
+Vehicle & 846$\times$17 & 0.081 & -- & 0.099{\tiny$\pm$0.003} & 0.100{\tiny$\pm$0.007} & 0.118{\tiny$\pm$0.003} & 0.102{\tiny$\pm$0.007} & 0.097{\tiny$\pm$0.004} & \textbf{0.093{\tiny$\pm$0.002}} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+
+\subsection{Real datasets}
+Tables~\ref{tab:real30} and~\ref{tab:real50} (10\% in~\ref{tab:real10}, EDBM in~\ref{tab:edbm50}) show no method uniformly best. The proposed estimator is clearly the best in Breast cancer, the dataset of highest dimension, where with 50\% missing it attains 0.027 against 0.034 (Plug+y), 0.040 (CMI) and 0.043 (MICE); the oracle is 0.020. In Glass with 50\% missing it reaches 0.237 against 0.340 (Exp-X), 0.349 (MICE) and 0.372 (CMI). In Wine, Diabetes, Concrete and Vehicle it is on par with the best baseline (CMI or MICE), often within one standard error. The conditional covariance term acts as a stabiliser: Plug+y, which imputes using the response, over-fits at high missing rates (Wine, 50\%: 1.149; Diabetes: 0.739), and adding the covariance term brings the error to 0.612 and 0.544, similar to CMI (Wine: 0.560). Exp-X is the worst or among the worst in most datasets, consistently with Proposition~\ref{prop:bias}. BIC and AIC give very similar errors; AIC selects larger $K$ and is better in Vehicle with 50\% missing, BIC in Glass. In Concrete and Vehicle the selected $K$ often reaches the maximum searched ($K_{\max}=3$), so the cap may be binding.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Same as Table~\ref{tab:real30} with 10\% MCAR.}\label{tab:real10}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccccc}
+\toprule
+Dataset & $N\times P$ & Oracle & LWD & MICE & CMI & Exp-X & Plug+y & Ours (BIC) & Ours (AIC) \\
+\midrule
+Iris & 150$\times$3 & 0.068 & 0.070{\tiny$\pm$0.003} & 0.070{\tiny$\pm$0.003} & 0.069{\tiny$\pm$0.003} & 0.073{\tiny$\pm$0.004} & \textbf{0.068{\tiny$\pm$0.003}} & 0.069{\tiny$\pm$0.003} & -- \\
+Wine & 178$\times$12 & 0.493 & -- & 0.496{\tiny$\pm$0.009} & 0.496{\tiny$\pm$0.009} & 0.499{\tiny$\pm$0.009} & \textbf{0.494{\tiny$\pm$0.009}} & 0.494{\tiny$\pm$0.009} & -- \\
+Diabetes & 442$\times$10 & 0.524 & 0.559{\tiny$\pm$0.008} & 0.528{\tiny$\pm$0.008} & 0.527{\tiny$\pm$0.008} & \textbf{0.525{\tiny$\pm$0.007}} & 0.532{\tiny$\pm$0.009} & 0.526{\tiny$\pm$0.008} & -- \\
+Breast cancer & 569$\times$29 & 0.020 & -- & 0.021{\tiny$\pm$0.000} & 0.021{\tiny$\pm$0.000} & 0.021{\tiny$\pm$0.000} & \textbf{0.020{\tiny$\pm$0.000}} & 0.020{\tiny$\pm$0.000} & -- \\
+Glass & 214$\times$8 & 0.159 & 0.180{\tiny$\pm$0.016} & 0.176{\tiny$\pm$0.018} & 0.180{\tiny$\pm$0.018} & 0.181{\tiny$\pm$0.018} & 0.169{\tiny$\pm$0.015} & \textbf{0.168{\tiny$\pm$0.015}} & 0.170{\tiny$\pm$0.016} \\
+Concrete & 1030$\times$8 & 0.403 & 0.408{\tiny$\pm$0.010} & 0.405{\tiny$\pm$0.009} & \textbf{0.404{\tiny$\pm$0.009}} & 0.406{\tiny$\pm$0.007} & 0.408{\tiny$\pm$0.010} & 0.406{\tiny$\pm$0.009} & 0.406{\tiny$\pm$0.009} \\
+Vehicle & 846$\times$17 & 0.081 & 0.095{\tiny$\pm$0.003} & \textbf{0.082{\tiny$\pm$0.003}} & 0.082{\tiny$\pm$0.003} & 0.084{\tiny$\pm$0.003} & 0.082{\tiny$\pm$0.003} & 0.082{\tiny$\pm$0.003} & 0.082{\tiny$\pm$0.003} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{EDBM (Euclidean distance between the coefficients of each method and those of the oracle trained on complete data, standardised scale) with 50\% MCAR.}\label{tab:edbm50}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccccc}
+\toprule
+Dataset & $N\times P$ & Oracle & LWD & MICE & CMI & Exp-X & Plug+y & Ours (BIC) & Ours (AIC) \\
+\midrule
+Iris & 150$\times$3 & 0 & -- & 0.366 & 0.307 & 0.727 & \textbf{0.234} & 0.318 & -- \\
+Wine & 178$\times$12 & 0 & -- & 0.440 & 0.327 & \textbf{0.281} & 1.294 & 0.559 & -- \\
+Diabetes & 442$\times$10 & 0 & -- & \textbf{0.310} & 0.344 & 0.313 & 1.246 & 0.372 & -- \\
+Breast cancer & 569$\times$29 & 0 & -- & 0.471 & 0.473 & 0.488 & \textbf{0.349} & 0.364 & -- \\
+Glass & 214$\times$8 & 0 & -- & 0.563 & 0.667 & 0.655 & 0.560 & \textbf{0.484} & 0.487 \\
+Concrete & 1030$\times$8 & 0 & -- & 0.587 & \textbf{0.355} & 0.695 & 0.512 & 0.404 & 0.404 \\
+Vehicle & 846$\times$17 & 0 & -- & 0.587 & 0.508 & 0.991 & \textbf{0.506} & 0.652 & 0.642 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+
+\subsection{Synthetic experiments}
+All synthetic scenarios use $P=10$ (except E), a sparse $\theta^\star=(2,0,-1.5,0,1.2,0,0,1,0,-0.8)$, unit noise, test sets of 3000 complete samples, and Gaussian features with AR(1) correlation $\rho^{|i-j|}$ unless stated. Each experiment isolates one property.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}\begin{axis}[width=0.49\textwidth, height=5.0cm, title={\footnotesize (A) covariance term vs.\ correlation}, xlabel={feature correlation $\rho$}, ylabel={test NMSE}, tick label style={font=\tiny}, label style={font=\scriptsize}, legend style={font=\tiny, legend cell align=left}, grid=both, grid style={gray!20}, ymode=log, legend style={at={(0.5,-0.30)}, anchor=north, legend columns=2}, legend cell align=left]
+\addplot[black, dotted, mark=none, error bars/.cd, y dir=both, y explicit] coordinates {(0,0.0064) +- (0,0.0005) (0.3,0.0071) +- (0,0.0006) (0.6,0.0093) +- (0,0.0008) (0.9,0.0139) +- (0,0.0011)}; \addlegendentry{Oracle}
+\addplot[blue, mark=triangle*, error bars/.cd, y dir=both, y explicit] coordinates {(0,0.0639) +- (0,0.0052) (0.3,0.0652) +- (0,0.0054) (0.6,0.0669) +- (0,0.0050) (0.9,0.0491) +- (0,0.0047)}; \addlegendentry{CMI (X)}
+\addplot[red, mark=diamond*, error bars/.cd, y dir=both, y explicit] coordinates {(0,0.2247) +- (0,0.0077) (0.3,0.2187) +- (0,0.0068) (0.6,0.2113) +- (0,0.0072) (0.9,0.1173) +- (0,0.0061)}; \addlegendentry{Exp-X}
+\addplot[orange, mark=pentagon*, error bars/.cd, y dir=both, y explicit] coordinates {(0,0.0520) +- (0,0.0038) (0.3,0.0572) +- (0,0.0043) (0.6,0.0740) +- (0,0.0055) (0.9,0.0841) +- (0,0.0054)}; \addlegendentry{Plug+y}
+\addplot[teal, very thick, mark=*, error bars/.cd, y dir=both, y explicit] coordinates {(0,0.0365) +- (0,0.0027) (0.3,0.0402) +- (0,0.0028) (0.6,0.0450) +- (0,0.0031) (0.9,0.0369) +- (0,0.0027)}; \addlegendentry{Ours}
+\end{axis}\end{tikzpicture}
+\begin{tikzpicture}\begin{axis}[width=0.49\textwidth, height=5.0cm, title={\footnotesize (B) coefficient attenuation}, xlabel={missing rate (\%)}, ylabel={scale factor $\hat\theta^\top\theta/\theta^\top\theta$}, tick label style={font=\tiny}, label style={font=\scriptsize}, legend style={font=\tiny, legend cell align=left}, grid=both, grid style={gray!20}, legend style={at={(0.5,-0.30)}, anchor=north, legend columns=2}, legend cell align=left]
+\addplot[black, dotted, forget plot] coordinates {(10,1) (60,1)};
+\addplot[blue, mark=triangle*, error bars/.cd, y dir=both, y explicit] coordinates {(10,0.9724) +- (0,0.0059) (20,0.9704) +- (0,0.0090) (30,0.9634) +- (0,0.0108) (40,0.9536) +- (0,0.0163) (50,0.9594) +- (0,0.0270) (60,0.9666) +- (0,0.0435)}; \addlegendentry{CMI (X)}
+\addplot[red, mark=diamond*, error bars/.cd, y dir=both, y explicit] coordinates {(10,0.8719) +- (0,0.0053) (20,0.7638) +- (0,0.0060) (30,0.6538) +- (0,0.0064) (40,0.5403) +- (0,0.0073) (50,0.4333) +- (0,0.0069) (60,0.3188) +- (0,0.0078)}; \addlegendentry{Exp-X}
+\addplot[orange, mark=pentagon*, error bars/.cd, y dir=both, y explicit] coordinates {(10,1.0188) +- (0,0.0054) (20,1.0509) +- (0,0.0058) (30,1.0710) +- (0,0.0064) (40,1.0903) +- (0,0.0087) (50,1.1046) +- (0,0.0139) (60,1.1173) +- (0,0.0252)}; \addlegendentry{Plug+y}
+\addplot[teal, very thick, mark=*, error bars/.cd, y dir=both, y explicit] coordinates {(10,0.9791) +- (0,0.0052) (20,0.9717) +- (0,0.0051) (30,0.9487) +- (0,0.0056) (40,0.9154) +- (0,0.0071) (50,0.8733) +- (0,0.0088) (60,0.8098) +- (0,0.0113)}; \addlegendentry{Ours}
+\end{axis}\end{tikzpicture}
+\caption{Synthetic experiments A and B ($P{=}10$, single Gaussian, $K{=}1$ fixed). (A) 40\% MCAR, $N{=}200$, 30 repetitions. (B) $\rho{=}0.5$, $N{=}300$, 30 repetitions. Error bars: $\pm$ one standard error. Dotted line in (B): no bias.}\label{fig:AB}
+\end{figure}
+
+\paragraph{A. Role of the covariance term and feature correlation.} With a single Gaussian ($K=1$), 40\% MCAR, Ours has the lowest error for every $\rho\in\{0,0.3,0.6,0.9\}$ (NMSE 0.037--0.045; oracle 0.006--0.014), CMI is at 0.049--0.067, Plug+y degrades with correlation (0.052 at $\rho=0$, 0.084 at $\rho=0.9$) and Exp-X is the worst (0.117--0.225) (Figure~\ref{fig:AB}A). We had expected the covariance term to matter more for weak correlations, when imputations are more uncertain; the data did not support that hypothesis: the gap to Plug+y grows with $\rho$.
+
+\paragraph{B. Attenuation.} Let $\hat\theta^\top\theta^\star/\theta^{\star\top}\theta^\star$ be the scale factor of the estimated coefficients (1 means no bias). Exp-X shrinks the coefficients monotonically with the missing rate, from 0.87 (10\%) to 0.32 (60\%), as predicted by Proposition~\ref{prop:bias}. Plug+y inflates them (1.02 to 1.12). CMI stays close to one (0.95--0.97) and Ours goes from 0.98 to 0.81, a mild attenuation that we attribute to the estimation error of the joint GMM at high missing rates, since the population result is unbiased (Figure~\ref{fig:AB}B).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}\begin{axis}[width=0.49\textwidth, height=5.0cm, title={\footnotesize (C) mean-separated clusters}, xlabel={true $K$}, ylabel={test NMSE}, tick label style={font=\tiny}, label style={font=\scriptsize}, legend style={font=\tiny, legend cell align=left}, grid=both, grid style={gray!20}, ymode=log, legend style={at={(0.5,-0.30)}, anchor=north, legend columns=2}, legend cell align=left]
+\addplot[gray, mark=square*, error bars/.cd, y dir=both, y explicit] coordinates {(1,0.1388) +- (0,0.0297) (2,0.1150) +- (0,0.0193) (3,0.0741) +- (0,0.0112) (4,0.0851) +- (0,0.0205)}; \addlegendentry{MICE}
+\addplot[orange, mark=pentagon*, error bars/.cd, y dir=both, y explicit] coordinates {(1,0.0429) +- (0,0.0059) (2,0.0254) +- (0,0.0047) (3,0.0147) +- (0,0.0035) (4,0.0144) +- (0,0.0028)}; \addlegendentry{Plug+y, $K{=}1$}
+\addplot[green!50!black, dashed, mark=o, error bars/.cd, y dir=both, y explicit] coordinates {(1,0.0243) +- (0,0.0024) (2,0.0234) +- (0,0.0042) (3,0.0144) +- (0,0.0033) (4,0.0132) +- (0,0.0026)}; \addlegendentry{Ours, $K{=}1$}
+\addplot[teal, very thick, mark=*, error bars/.cd, y dir=both, y explicit] coordinates {(1,0.0243) +- (0,0.0024) (2,0.0221) +- (0,0.0041) (3,0.0141) +- (0,0.0033) (4,0.0127) +- (0,0.0027)}; \addlegendentry{Ours, BIC}
+\addplot[cyan!70!black, thick, mark=square*, error bars/.cd, y dir=both, y explicit] coordinates {(1,0.0243) +- (0,0.0024) (2,0.0212) +- (0,0.0036) (3,0.0163) +- (0,0.0041) (4,0.0122) +- (0,0.0021)}; \addlegendentry{Ours, AIC}
+\addplot[black, dashed, mark=x, error bars/.cd, y dir=both, y explicit] coordinates {(1,0.0243) +- (0,0.0024) (2,0.0212) +- (0,0.0036) (3,0.0171) +- (0,0.0044) (4,0.0128) +- (0,0.0025)}; \addlegendentry{Ours, true $K$}
+\end{axis}\end{tikzpicture}
+\begin{tikzpicture}\begin{axis}[width=0.49\textwidth, height=5.0cm, title={\footnotesize (C$'$) selected $K$}, xlabel={true $K$}, ylabel={selected $K$}, tick label style={font=\tiny}, label style={font=\scriptsize}, legend style={font=\tiny, legend cell align=left}, grid=both, grid style={gray!20}, legend pos=north west]
+\addplot[black, dotted, forget plot] coordinates {(1,1) (4,4)};
+\addplot[teal, very thick, mark=*, error bars/.cd, y dir=both, y explicit] coordinates {(1,1.0000) +- (0,0.0000) (2,1.0833) +- (0,0.0798) (3,1.5000) +- (0,0.1443) (4,1.5833) +- (0,0.1423)}; \addlegendentry{BIC}
+\addplot[cyan!70!black, thick, mark=square*, error bars/.cd, y dir=both, y explicit] coordinates {(1,1.0000) +- (0,0.0000) (2,2.0000) +- (0,0.0000) (3,2.8333) +- (0,0.1076) (4,3.6667) +- (0,0.1361)}; \addlegendentry{AIC}
+\end{axis}\end{tikzpicture}
+\\[14mm]
+\begin{tikzpicture}\begin{axis}[width=0.49\textwidth, height=5.0cm, title={\footnotesize (F) equal means, opposite correlations}, xlabel={missing rate (\%)}, ylabel={test NMSE}, tick label style={font=\tiny}, label style={font=\scriptsize}, legend style={font=\tiny, legend cell align=left}, grid=both, grid style={gray!20}, ymode=log, legend style={at={(0.5,-0.30)}, anchor=north, legend columns=2}, legend cell align=left]
+\addplot[gray, mark=square*, error bars/.cd, y dir=both, y explicit] coordinates {(20,0.0209) +- (0,0.0020) (40,0.2397) +- (0,0.0333) (60,0.3282) +- (0,0.0293)}; \addlegendentry{MICE}
+\addplot[orange, mark=pentagon*, error bars/.cd, y dir=both, y explicit] coordinates {(20,0.0239) +- (0,0.0018) (40,0.0784) +- (0,0.0075) (60,0.1710) +- (0,0.0245)}; \addlegendentry{Plug+y, $K{=}1$}
+\addplot[green!50!black, dashed, mark=o, error bars/.cd, y dir=both, y explicit] coordinates {(20,0.0154) +- (0,0.0014) (40,0.0442) +- (0,0.0040) (60,0.1195) +- (0,0.0100)}; \addlegendentry{Ours, $K{=}1$}
+\addplot[black, dashed, mark=x, error bars/.cd, y dir=both, y explicit] coordinates {(20,0.0130) +- (0,0.0014) (40,0.0311) +- (0,0.0023) (60,0.1155) +- (0,0.0123)}; \addlegendentry{Ours, $K{=}2$}
+\addplot[teal, very thick, mark=*, error bars/.cd, y dir=both, y explicit] coordinates {(20,0.0133) +- (0,0.0014) (40,0.0346) +- (0,0.0037) (60,0.1195) +- (0,0.0100)}; \addlegendentry{Ours, BIC}
+\addplot[cyan!70!black, thick, mark=square*, error bars/.cd, y dir=both, y explicit] coordinates {(20,0.0133) +- (0,0.0014) (40,0.0311) +- (0,0.0023) (60,0.1143) +- (0,0.0103)}; \addlegendentry{Ours, AIC}
+\end{axis}\end{tikzpicture}
+\begin{tikzpicture}\begin{axis}[width=0.49\textwidth, height=5.0cm, title={\footnotesize (F$'$) selected $K$ (true $K{=}2$)}, xlabel={missing rate (\%)}, ylabel={selected $K$}, tick label style={font=\tiny}, label style={font=\scriptsize}, legend style={font=\tiny, legend cell align=left}, grid=both, grid style={gray!20}, legend pos=south west]
+\addplot[black, dotted, forget plot] coordinates {(20,2) (60,2)};
+\addplot[teal, very thick, mark=*, error bars/.cd, y dir=both, y explicit] coordinates {(20,2.0500) +- (0,0.0487) (40,1.7000) +- (0,0.1025) (60,1.0000) +- (0,0.0000)}; \addlegendentry{BIC}
+\addplot[cyan!70!black, thick, mark=square*, error bars/.cd, y dir=both, y explicit] coordinates {(20,2.0500) +- (0,0.0487) (40,2.2000) +- (0,0.0894) (60,1.3000) +- (0,0.1025)}; \addlegendentry{AIC}
+\end{axis}\end{tikzpicture}
+\caption{Number of Gaussians. (C) $K_{\text{true}}\in\{1,..,4\}$ clusters separated by their means, $N{=}300$, 40\% MCAR, 12 repetitions, $K\le5$ searched. (F) two clusters with identical means and opposite-sign neighbour correlations, 20 repetitions, $K\le3$ searched.}\label{fig:CF}
+\end{figure}
+
+\paragraph{C. Number of components, mean-separated clusters.} Data come from $K_{\text{true}}\in\{1,2,3,4\}$ Gaussians with centres $1.8\,\mathcal{N}(0,\mb{I})$ and within-cluster correlation 0.3 ($N=300$, 40\% MCAR). MICE is much worse than all GMM variants (e.g.\ 0.139 vs.\ 0.024 for $K_{\text{true}}=1$). The effect of $K$ on the error is small here (Figure~\ref{fig:CF}C): a single Gaussian on $(\mathbf{x},y)$ is already informative about the missing entries. The selection of $K$ is more informative (Table~\ref{tab:K}, Figure~\ref{fig:CF}C$'$): AIC recovers the true $K$ in all repetitions for $K_{\text{true}}\in\{1,2\}$, whereas BIC under-selects, because a full-covariance mixture on 11 dimensions with $N=300$ is heavily penalised.
+
+\paragraph{F. Mixtures that matter.} To create a case where one Gaussian is not enough, we use two clusters with the same mean and variances but opposite-sign correlations between neighbours (covariances $\Sigma$ and $D\Sigma D$, $D=\mathrm{diag}((-1)^i)$, $\rho=0.8$). A single Gaussian loses the odd-lag correlations. Here $K=2$ is clearly better than $K=1$ (NMSE 0.031 vs.\ 0.044 with 40\% missing) and MICE and Plug+y are worse (0.240 and 0.078). With more missing data, however, the selection criteria fail: with 60\% missing BIC chooses $K=1$ in all repetitions and AIC in most (Table~\ref{tab:K}), losing the advantage of the mixture.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Selection of $K$ in experiments C and F: mean selected $K$ and exact-recovery rate (\%), BIC / AIC.}\label{tab:K}
+\begin{tabular}{lccc}
+\toprule
+Scenario & true $K$ & mean selected $K$ (BIC / AIC) & correct (\%) (BIC / AIC) \\
+\midrule
+C & 1 & 1.00/1.00 & 100 / 100 \\
+C & 2 & 1.08/2.00 & 8 / 100 \\
+C & 3 & 1.50/2.83 & 0 / 83 \\
+C & 4 & 1.58/3.67 & 0 / 67 \\
+\midrule
+F (20\% missing) & 2 & 2.05 / 2.05 & 95 / 95 \\
+F (40\% missing) & 2 & 1.70 / 2.20 & 70 / 80 \\
+F (60\% missing) & 2 & 1.00 / 1.30 & 0 / 30 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Experiment D: missingness mechanism ($N{=}300$, $P{=}10$, two clusters, 15 repetitions). Test NMSE. MCAR/MNAR: 40\% of every column; MAR: 40\% in columns 6--10 only (20\% of all entries), driven by columns 1--5. LWD is \textquotedblleft{}--\textquotedblright{} when too few complete rows exist.}\label{tab:D}
+\begin{tabular}{lccc}
+\toprule
+Method & MCAR & MAR & MNAR \\
+\midrule
+LWD & -- & 0.082{\tiny$\pm$0.014} & -- \\
+MICE & 0.111{\tiny$\pm$0.014} & 0.016{\tiny$\pm$0.003} & 0.181{\tiny$\pm$0.029} \\
+CMI (X) & 0.039{\tiny$\pm$0.007} & 0.009{\tiny$\pm$0.001} & 0.133{\tiny$\pm$0.018} \\
+Plug+y (BIC) & 0.033{\tiny$\pm$0.006} & 0.017{\tiny$\pm$0.002} & 0.099{\tiny$\pm$0.012} \\
+Ours (BIC) & \textbf{0.027{\tiny$\pm$0.003}} & \textbf{0.007{\tiny$\pm$0.001}} & \textbf{0.055{\tiny$\pm$0.007}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{D. Missingness mechanism.} Ours is the best under MCAR (0.027 vs.\ 0.039 for CMI and 0.111 for MICE), MAR (0.007 vs.\ 0.009 and 0.016) and MNAR, where the probability of missingness depends on the value itself (0.055 vs.\ 0.133 and 0.181), although the GMM is only justified for MAR. The three columns are not comparable across mechanisms because MAR affects half of the columns; and the MNAR result should not be taken as a guarantee, since the mechanism here is a monotone logistic function of the value.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Experiment E: dimension ($N{=}100$, 30\% MCAR, five non-zero coefficients, single Gaussian, 20 repetitions). Mean test NMSE and support-recovery F1.}\label{tab:E}
+\begin{tabular}{rlcc}
+\toprule
+$P$ & Method & NMSE & F1 \\
+\midrule
+10 & Oracle & 0.022 & 0.73 \\
+ & MICE & 0.351 & 0.68 \\
+ & CMI (X) & 0.169 & 0.72 \\
+ & Ours & 0.083 & 0.67 \\
+\midrule
+30 & Oracle & 0.043 & 0.49 \\
+ & MICE & 0.422 & 0.58 \\
+ & CMI (X) & 0.466 & 0.59 \\
+ & Ours & 0.379 & 0.29 \\
+\midrule
+60 & Oracle & 0.067 & 0.38 \\
+ & MICE & 0.590 & 0.39 \\
+ & CMI (X) & 0.597 & 0.38 \\
+ & Ours & 0.786 & 0.16 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{E. Dimension.} With $N=100$ and 30\% MCAR (Table~\ref{tab:E}), Ours is best for $P=10$ (0.083 vs.\ 0.169 for CMI, 0.351 for MICE; oracle 0.022). For $P=30$ it still gives the lowest NMSE (0.379 vs.\ 0.422 for MICE) but recovers the support worse (F1 0.29 vs.\ 0.58--0.59), and for $P=60$ it is the worst (0.786 vs.\ 0.59--0.60). This is the expected limitation of a full-covariance GMM on $P+1$ variables with $N$ small, and it is at odds with the main motivation of sparse models ($P\gg N$).
+
+\section{Discussion and limitations}
+The results support a narrower claim than the first formulation of the method suggested. (1) The solver is secondary: any $(\mb{G},\mb{c})$-based learner can use the expected statistics. (2) What matters is the pair (statistic, conditioning): \textquotedblleft{}expected, X\textquotedblright{} is biased; \textquotedblleft{}plug-in, X\textquotedblright{} and \textquotedblleft{}expected, +y\textquotedblright{} are consistent; \textquotedblleft{}plug-in, +y\textquotedblright{} is inflated. In finite samples, \textquotedblleft{}expected, +y\textquotedblright{} is more efficient than \textquotedblleft{}plug-in, X\textquotedblright{} in several settings (A, D, Glass, Breast cancer), but not in all (Wine, Diabetes, Concrete, Vehicle), where CMI is as good. (3) The selection of $K$ by BIC is conservative with small samples and high missing rates; AIC is safer. (4) The method does not scale to many features with a full-covariance GMM; low-rank or factor-analyser covariances are the natural remedy and are not evaluated here.
+
+\emph{Limitations.} Missingness is MCAR in all real-data experiments and in most synthetic ones; the number of repetitions is lower than in~\cite{Veras2019}; no statistical test across datasets was performed; targets for five datasets were chosen by us; hyper-parameters of the GMM were not tuned; and, importantly, the original FSR iteration of FSIG was not run, so claims about FSIG concern its statistics (Exp-X) and not its algorithm. At prediction time we assume complete features (or use the conditional mean of a GMM on $\mb{x}$).
+
+\section{Conclusion}
+Sparse regression algorithms that depend on the data through $\mb{X}^\top\mb{X}$ and $\mb{X}^\top\mb{y}$ can be extended to incomplete data by replacing these statistics with their conditional expectations under a GMM, and we implemented LARS and the elastic net this way. The expectation has to be taken consistently: conditioning on $y$ as well as on the observed features, or ignoring the uncertainty entirely, avoids the attenuation of coefficients that arises when only the Gram matrix is corrected. The resulting estimator is competitive in real data, clearly better in higher-dimensional and strongly incomplete cases, and limited by the cost and variance of the GMM when $P$ is large. Future work includes the stagewise algorithm with the corrected statistics, low-rank GMMs, MAR/MNAR evaluations on real data and the kernel extension.
+
+\appendix
+\section*{Reproducibility}
+The experiments use Python with NumPy, SciPy and scikit-learn; the EM for GMMs with missing data and the LARS/elastic-net solver in Gram form were implemented from scratch.
+
+\begin{thebibliography}{99}\small
+\bibitem{Veras2019} M.~B.~A. Veras, D.~P.~P. Mesquita, C.~L.~C. Mattos, J.~P.~P. Gomes, A sparse linear regression model for incomplete datasets, Pattern Analysis and Applications (2019). doi:10.1007/s10044-019-00859-3.
+\bibitem{Veras2017} M.~B.~A. Veras, D.~P.~P. Mesquita, J.~P.~P. Gomes, A.~H. Souza~Junior, G.~A. Barreto, Forward stagewise regression on incomplete datasets, in: Advances in Computational Intelligence, Springer, 2017, pp. 386--395.
+\bibitem{Efron2004} B.~Efron, T.~Hastie, I.~Johnstone, R.~Tibshirani, Least angle regression, Annals of Statistics 32~(2) (2004) 407--499.
+\bibitem{Tibshirani1996} R.~Tibshirani, Regression shrinkage and selection via the lasso, Journal of the Royal Statistical Society B 58 (1996) 267--288.
+\bibitem{Zou2005} H.~Zou, T.~Hastie, Regularization and variable selection via the elastic net, Journal of the Royal Statistical Society B 67~(2) (2005) 301--320.
+\bibitem{Hastie2007} T.~Hastie, J.~Taylor, R.~Tibshirani, G.~Walther, Forward stagewise regression and the monotone lasso, Electronic Journal of Statistics 1 (2007).
+\bibitem{Rubin1976} D.~B. Rubin, Inference and missing data, Biometrika 63~(3) (1976) 581--592.
+\bibitem{LittleRubin2019} R.~J.~A. Little, D.~B. Rubin, Statistical Analysis with Missing Data, 3rd Edition, Wiley, 2019.
+\bibitem{vanBuuren2011} S.~van Buuren, K.~Groothuis-Oudshoorn, mice: Multivariate imputation by chained equations in R, Journal of Statistical Software 45~(3) (2011) 1--67.
+\bibitem{Ghahramani1994} Z.~Ghahramani, M.~I. Jordan, Supervised learning from incomplete data via an EM approach, in: Advances in Neural Information Processing Systems 6, 1994.
+\bibitem{Loh2012} P.-L. Loh, M.~J. Wainwright, High-dimensional regression with noisy and missing data: provable guarantees with nonconvexity, Annals of Statistics 40~(3) (2012) 1637--1664.
+\bibitem{Stadler2012} N.~St\"adler, P.~B\"uhlmann, Missing values: sparse inverse covariance estimation and an extension to sparse regression, Statistics and Computing 22 (2012) 219--235.
+\bibitem{Mesquita2017} D.~P.~P. Mesquita, J.~P.~P. Gomes, A.~H. Souza~Junior, J.~S. Nobre, Euclidean distance estimation in incomplete datasets, Neurocomputing 248 (2017) 11--18.
+\bibitem{Eirola2014} E.~Eirola, A.~Lendasse, V.~Vandewalle, C.~Biernacki, Mixture of Gaussians for distance estimation with missing data, Neurocomputing 131 (2014) 32--42.
+\bibitem{Mesquita2019} D.~P.~P. Mesquita, J.~P.~P. Gomes, L.~R. Rodrigues, A.~H. Souza~Junior, Gaussian kernels for incomplete data, Applied Soft Computing (2019).
+\bibitem{Smieja2018} M.~\'Smieja, \L.~Struski, J.~Tabor, B.~Zieli\'nski, P.~Spurek, Processing of missing data by neural networks, in: Advances in Neural Information Processing Systems 31, 2018.
+\bibitem{LeMorvan2020} M.~Le~Morvan, N.~Prost, J.~Josse, E.~Scornet, G.~Varoquaux, Linear predictor on linearly-generated data with missing values: non consistency and solutions, in: AISTATS, 2020.
+\bibitem{Bishop1995} C.~M. Bishop, Training with noise is equivalent to Tikhonov regularization, Neural Computation 7~(1) (1995) 108--116.
+\bibitem{Akaike1974} H.~Akaike, A new look at the statistical model identification, IEEE Transactions on Automatic Control 19~(6) (1974) 716--723.
+\bibitem{Schwarz1978} G.~Schwarz, Estimating the dimension of a model, Annals of Statistics 6~(2) (1978) 461--464.
+\end{thebibliography}
+\end{document}
