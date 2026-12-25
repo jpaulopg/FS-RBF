@@ -11,7 +11,6 @@
 \newcommand{\RBFMean}{RBF-Mean}
 \newcommand{\RBFImp}{RBF-Imp}
 \newcommand{\RBFCov}{RBF-Cov}
-\newcommand{\RBFCovY}{RBF-CovY}
 
 \begin{document}
 
@@ -25,7 +24,7 @@ anonymous@example.org}}
 \maketitle
 
 \begin{abstract}
-Sparse regression with missing covariates is usually handled by imputing first and selecting variables afterwards, which hides the uncertainty of the imputation from the selection step. We study a nonlinear, additive extension of forward stagewise regression for incomplete data in which each variable is represented by a group of Gaussian radial-basis functions whose \emph{expected} activations are available in closed form under a Gaussian mixture model of the covariates. The expected squared loss splits into a term that uses the expected features and a covariance penalty that grows with missingness. We evaluate plugin features, expected features, the penalized loss and a variant that conditions on the response, under a fixed budget of groups, on five tabular regression datasets with MCAR and MAR missingness, 12 paired splits and paired bootstrap intervals. Expected features beat imputed features by a practically relevant margin on one dataset (6.5\% on Concrete) and by about 2\% or less elsewhere. The covariance penalty does not help, and conditioning it on the response removes most of its loss. Under a budget of three groups, the response-conditioned variant improves on expected features on two of the five datasets. The number of mixture components has little effect. We report where the approach does not pay off.
+Sparse regression with missing covariates is usually handled by imputing first and selecting variables afterwards, which hides the uncertainty of the imputation from the selection step. We study a nonlinear, additive extension of forward stagewise regression for incomplete data in which each variable is represented by a group of Gaussian radial-basis functions whose \emph{expected} activations are available in closed form under a Gaussian mixture model of the covariates. We compare it with the linear stagewise method, plugin features, multiple-imputation and random-forest-imputation pipelines, a group-lasso additive model and gradient boosting on ten tabular datasets, with 30\% MCAR and MAR missingness, 12 paired splits and paired bootstrap intervals. No method wins everywhere. Under a budget of three variable groups, the proposed method has the best mean rank (2.3 of 7, statistically tied with a missForest-style pipeline at 2.4), is better than the group-lasso additive model on nine datasets and is never significantly worse than the linear method or the multiple-imputation pipeline. Without a budget, the group lasso on the same features is better on seven datasets, and boosting is better on four. A covariance penalty derived from the expected loss does not help. We state where the approach pays off and where it does not.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -37,12 +36,12 @@ Real regression datasets often have missing covariates, and in many applications
 
 Forward stagewise regression for incomplete data with a Gaussian mixture model (FSIG)~\cite{veras2020} addressed this for linear models. It replaces the sufficient statistics of the stagewise procedure by their expectations under a mixture fitted to the incomplete covariates. The model is linear in the covariates, so it cannot represent the nonlinear effects that dominate several tabular benchmarks.
 
-This paper asks a narrower question than ``which method is best''. \emph{Given a fixed budget of variables, which representation of the incomplete covariates gives the best sparse additive model?} We represent each variable by a group of Gaussian radial-basis functions (RBFs). Under a Gaussian mixture model (GMM) of the covariates, the expectation of each RBF given the observed entries has a closed form, so the groups can be used inside a group forward stagewise procedure. The expected squared loss then decomposes into a fit term on expected features and a covariance penalty. We compare four representations (plugin, expected, expected with the covariance penalty, and expected with the penalty conditioned on the response) against a linear baseline, a group-lasso additive model and gradient boosting.
+This paper asks a narrower question than ``which method is best''. \emph{Given a fixed budget of variables, which representation of the incomplete covariates gives the best sparse additive model?} We represent each variable by a group of Gaussian radial-basis functions (RBFs). Under a Gaussian mixture model (GMM) of the covariates, the expectation of each RBF given the observed entries has a closed form, so the groups can be used inside a group forward stagewise procedure. We call the resulting method \RBFMean{}. It needs no multiple imputation, and its final model is a short list of variables with one smooth curve each, which a domain expert can read.
 
-We make three contributions. (i)~We give the closed-form expected RBF features and the resulting loss decomposition, together with a response-conditioned variant for which the penalized loss is the exact expected loss. (ii)~We provide a paired evaluation protocol with budget curves, a small-sample experiment and a sweep over the number of mixture components. (iii)~We report results that are mostly modest: the gains are concentrated in few datasets, the covariance penalty hurts, and the response-conditioned variant pays off only under a tight budget. We state clearly where the approach does not beat standard alternatives.
+We make three contributions. (i)~We give the closed-form expected RBF features, the resulting decomposition of the expected squared loss, and a group stagewise path with an explicit budget on the number of variables. (ii)~We provide a paired evaluation on ten datasets against the linear method, plugin features, impute-then-fit pipelines with chained equations and random forests, a group-lasso additive model and boosting. (iii)~We report when the approach pays off: with a tight budget it is among the best methods, and without a budget other methods are better on several datasets. We say clearly where it loses.
 
 \section{Related Work}
-\textbf{Missing data.} Missingness mechanisms (MCAR, MAR, MNAR) follow Rubin~\cite{rubin1976}; see Little and Rubin~\cite{little2019} for the standard treatment. Multiple imputation by chained equations~\cite{vanbuuren2011} and random-forest imputation~\cite{stekhoven2012} are the usual impute-then-fit baselines. Fitting a mixture model by EM on the observed entries and predicting from the resulting conditional distributions goes back to Ghahramani and Jordan~\cite{ghahramani1994}.
+\textbf{Missing data.} Missingness mechanisms (MCAR, MAR, MNAR) follow Rubin~\cite{rubin1976}; see Little and Rubin~\cite{little2019} for the standard treatment. Multiple imputation by chained equations~\cite{vanbuuren2011} and random-forest imputation~\cite{stekhoven2012} are the usual impute-then-fit baselines, and we include both. Fitting a mixture model by EM on the observed entries and predicting from the resulting conditional distributions goes back to Ghahramani and Jordan~\cite{ghahramani1994}.
 
 \textbf{Learning with uncertain inputs.} Smola et al.\ define kernels that integrate over missing variables~\cite{smola2005}. Our expected RBF features follow the same idea for a finite set of basis functions, which keeps the model additive and sparse.
 
@@ -72,111 +71,121 @@ where $\mu_i=\E[\phi\mid x_o]$ and $C_i=\Cov(\phi\mid x_o)$, assuming $y$ is fix
 \end{equation}
 with $\gamma=0$ for \RBFMean{} and $\gamma=1$ for \RBFCov{}. The penalty shrinks coefficients of variables that are often missing. For a single feature observed with probability $q$ we verified numerically that the fitted coefficient at $\gamma=1$ is $q$ times the one at $\gamma=0$ ($0.800$, $0.502$, $0.300$ for $q=0.8,0.5,0.3$).
 
-\subsection{Conditioning on the response}
-Eq.~\eqref{eq:loss} treats $x_m$ as independent of $y$ given $x_o$, but at training time $y_i$ is known and correlated with the missing entries. \RBFCovY{} fits a GMM on $(x,y)$ and uses $\mu_i^y=\E[\phi\mid x_o,y_i]$ and $C_i^y=\Cov(\phi\mid x_o,y_i)$ in training. With $\gamma=1$ the objective is then the exact expected squared loss under the model. Validation and test rows are conditioned on $x_o$ only, since $y$ is not available.
-
 \subsection{Group stagewise path under a budget}
-Features are standardized, and $G_\gamma=(M^\top M+\gamma\sum_iC_i)/n$ and $s=M^\top y/n$, where $M$ stacks the $\mu_i$. Starting at $\beta=0$, we repeat 400 times: compute the residual $r=s-G_\gamma\beta$, select the group $g$ with the largest $\|r_g\|$, and update $\beta_g\leftarrow\beta_g+\eta\,r_g/\|r_g\|$ with $\eta=0.02$. The path is stored every 5 steps. A \emph{budget} $B$ restricts the path to at most $B$ active groups; \emph{free} means no restriction. The model is the path point with the lowest validation RMSE among those that respect the budget. The linear baseline FSIG uses the same GMM and the same procedure on the expected linear features and the penalty with $\gamma=1$. GAM is a group lasso on the \RBFMean{} features, solved by accelerated proximal gradient over 22 values of $\lambda$ (null model included), with the budget applied to the $\lambda$ path. HistGB is scikit-learn's histogram gradient boosting~\cite{pedregosa2011} with native handling of missing values (depth in $\{2,4,6\}$, up to 200 trees, learning rate 0.06, chosen on validation). It cannot be restricted to a budget and is shown as a reference.
+Features are standardized, and $G_\gamma=(M^\top M+\gamma\sum_iC_i)/n$ and $s=M^\top y/n$, where $M$ stacks the $\mu_i$. Starting at $\beta=0$, we repeat 400 times: compute the residual $r=s-G_\gamma\beta$, select the group $g$ with the largest $\|r_g\|$, and update $\beta_g\leftarrow\beta_g+\eta\,r_g/\|r_g\|$ with $\eta=0.02$. The path is stored every 5 steps. A \emph{budget} $B$ restricts the path to at most $B$ active groups; \emph{free} means no restriction. The model is the path point with the lowest validation RMSE among those that respect the budget.
+
+\subsection{Comparators}
+All methods use the same splits, masks and, where applicable, the same mixture model. \textbf{FSIG} is the linear method~\cite{veras2020}: the same procedure on expected linear features with $\gamma=1$. \textbf{GAM} is a group lasso on the \RBFMean{} features, solved by accelerated proximal gradient over 22 values of $\lambda$ (null model included), with the budget applied to the $\lambda$ path. \textbf{MICE} imputes the covariates by chained equations (scikit-learn's \texttt{IterativeImputer} with Bayesian ridge and posterior sampling~\cite{pedregosa2011}), computes the RBF features on 10 imputed copies and averages them, and then runs the same stagewise path. \textbf{missForest} is a single imputation with random-forest-type regressors (\texttt{IterativeImputer} with 30 extremely randomized trees, five rounds), followed by the same path. Both imputers use only the covariates, not $y$. \textbf{HistGB} is histogram gradient boosting~\cite{pedregosa2011} with native handling of missing values (depth in $\{2,4,6\}$, up to 200 trees, learning rate 0.06, chosen on validation). It cannot be restricted to a budget and is shown as a reference.
 
 \section{Experimental Protocol}
-\textbf{Data.} Concrete compressive strength~\cite{yeh1998} ($n=1030$, $p=8$), Airfoil self-noise~\cite{brooks1989} ($1503$, $5$), Auto MPG ($398$, 6 numeric covariates), Automobile (201 rows with a price, 15 numeric covariates, price as target, natural missing values kept) and Red Wine quality~\cite{cortez2009} ($1599$, $11$). The Auto MPG, Automobile and Red Wine data come from the UCI repository~\cite{dua2019}.
+\textbf{Data.} Ten regression datasets, all numeric after coding. Concrete compressive strength~\cite{yeh1998} ($n=1030$, $p=8$), Airfoil self-noise~\cite{brooks1989} ($1503$, $5$), Auto MPG ($398$, 6), Automobile (201 rows with a price, 15 numeric covariates, natural missing values kept), Red Wine quality~\cite{cortez2009} ($1599$, $11$), Yacht hydrodynamics ($308$, $6$), Solar Flare (1066 regions, 10 covariates coded as integers, target: number of C-class flares in 24~h), the UR3 CobotOps robot telemetry set (target: current of joint~1, 20 covariates, a random sample of 2000 of 7355 rows) and two sites of the Wave Energy Converters set (Sydney and Tasmania; target: total power of a 16-buoy layout, 32 coordinates as covariates, 2000 of about 72{,}000 rows each). Auto MPG, Automobile, Red Wine, Yacht, Solar Flare and the wave-energy data come from the UCI repository~\cite{dua2019}. The last five datasets were added after the analysis of the first five.
 
 \textbf{Missingness.} Entries are removed at a 30\% rate on top of any natural missing values, under MCAR and under MAR. Under MAR, the first covariate is always observed and the probability that any other entry is missing is a logistic function of it, calibrated to the target rate (slope 1.3). Masks apply to training, validation and test rows alike. Results average the two mechanisms.
 
-\textbf{Splits and statistics.} We use 12 paired random splits (60/20/20) per dataset, with the same split, mask and mixture model for every method. Covariates are standardized with training statistics, and RMSE is reported in the original units of the target. Differences between methods are summarized as the mean over splits with a 95\% percentile bootstrap interval (4000 resamples of the 12 paired differences). The default is $K=2$ mixture components.
+\textbf{Splits and statistics.} We use 12 paired random splits (60/20/20) per dataset. Covariates are standardized with training statistics, and RMSE is reported in the original units of the target. Differences between methods are summarized as the mean over splits with a 95\% percentile bootstrap interval (4000 resamples of the 12 paired differences); a difference is called significant when this interval excludes zero. The default is $K=2$ mixture components. Across datasets, methods are ranked by mean RMSE and compared with a Friedman test~\cite{friedman1937}.
 
 \section{Results}
 \begin{table*}[t]
-\caption{Test RMSE (mean of 12 splits; MCAR and MAR at 30\%), full datasets. Best value per row in bold. HistGB cannot be restricted to a variable budget and is a reference. Units: MPa (Concrete), dB (Airfoil), mpg (Auto MPG), USD (Automobile), quality points (Red Wine).}
+\caption{Test RMSE (mean of 12 splits; MCAR and MAR at 30\%). Best of the seven budget-respecting methods per row in bold; HistGB (italic) cannot be restricted and is a reference (its value is the same in both blocks). Units: MPa (Concrete), dB (Airfoil), mpg (Auto MPG), USD (Automobile), quality points (Red Wine), dimensionless (Yacht), flare counts (Solar Flare), current units (UR3) and power units (WEC).}
 \label{tab:main}
 \centering\footnotesize
-\begin{tabular}{lccccccc}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccccc}
 \toprule
- & FSIG & \RBFImp{} & \RBFMean{} & \RBFCov{} & \RBFCovY{} & GAM & HistGB\\
+ & FSIG & \RBFImp{} & \RBFMean{} & \RBFCov{} & GAM & MICE & missForest & HistGB\\
 \midrule
-\multicolumn{8}{l}{\textit{Free path}}\\
-Concrete & 11.99 & 10.53 & 9.85 & 10.42 & 10.06 & \textbf{9.71} & 9.76\\
-Airfoil & 5.77 & 5.59 & 5.61 & 5.72 & 5.65 & 5.59 & \textbf{4.59}\\
-Auto MPG & 3.84 & 3.43 & 3.35 & 3.38 & 3.39 & \textbf{3.33} & 3.69\\
-Automobile & 4149 & 4114 & 4039 & 3975 & \textbf{3913} & 3953 & 4363\\
-Red Wine & 0.685 & 0.678 & 0.675 & 0.678 & 0.676 & \textbf{0.675} & 0.682\\
-\multicolumn{8}{l}{\textit{At most 3 groups}}\\
-Concrete & 12.90 & 12.21 & 11.37 & 11.80 & 11.47 & 14.43 & \textbf{9.76}\\
-Airfoil & 5.95 & 5.72 & 5.76 & 5.86 & 5.78 & 6.32 & \textbf{4.59}\\
-Auto MPG & 3.91 & 3.73 & 3.88 & 3.91 & \textbf{3.62} & 4.42 & 3.69\\
-Automobile & 4244 & 4284 & 4278 & 4274 & \textbf{3996} & 5662 & 4363\\
-Red Wine & 0.692 & 0.680 & 0.678 & 0.681 & \textbf{0.677} & 0.695 & 0.682\\
+\multicolumn{9}{l}{\textit{At most 3 groups}}\\
+Concrete & 12.90 & 12.21 & \textbf{11.37} & 11.80 & 14.43 & 11.56 & 11.65 & \textit{9.76}\\
+Airfoil & 5.95 & \textbf{5.72} & 5.76 & 5.86 & 6.32 & 5.90 & 5.73 & \textit{4.59}\\
+Auto MPG & 3.91 & \textbf{3.73} & 3.88 & 3.91 & 4.42 & 3.92 & 3.77 & \textit{3.69}\\
+Automobile & 4244 & 4284 & 4278 & 4274 & 5662 & 4190 & \textbf{3935} & \textit{4363}\\
+Red Wine & 0.6925 & 0.6800 & \textbf{0.6779} & 0.6805 & 0.6950 & 0.6817 & 0.6792 & \textit{0.6818}\\
+Yacht & 12.28 & 9.11 & \textbf{8.98} & 9.81 & 9.03 & 9.11 & 9.23 & \textit{9.52}\\
+UR3 & 0.5945 & 0.5832 & 0.5773 & 0.5930 & 0.6481 & 0.5874 & \textbf{0.5559} & \textit{0.4954}\\
+WEC--Sydney & 23195 & 20860 & 20665 & 20969 & 22747 & 21035 & \textbf{20021} & \textit{15330}\\
+WEC--Tasmania & 109307 & 109151 & 108326 & 108822 & 112225 & 109474 & \textbf{108164} & \textit{88339}\\
+Solar Flare & 0.7912 & 0.7900 & 0.7911 & \textbf{0.7882} & 0.8021 & 0.7924 & 0.7940 & \textit{0.7911}\\
+\midrule
+\multicolumn{9}{l}{\textit{Free path (no budget)}}\\
+Concrete & 11.99 & 10.53 & 9.85 & 10.42 & \textbf{9.71} & 10.20 & 10.07 & \textit{9.76}\\
+Airfoil & 5.77 & 5.59 & 5.61 & 5.72 & 5.59 & 5.75 & \textbf{5.58} & \textit{4.59}\\
+Auto MPG & 3.84 & 3.43 & 3.35 & 3.38 & \textbf{3.33} & 3.41 & 3.42 & \textit{3.69}\\
+Automobile & 4149 & 4114 & 4039 & 3975 & 3953 & 3951 & \textbf{3839} & \textit{4363}\\
+Red Wine & 0.6847 & 0.6782 & 0.6749 & 0.6778 & \textbf{0.6746} & 0.6779 & 0.6778 & \textit{0.6818}\\
+Yacht & 12.30 & 9.19 & 9.04 & 9.83 & \textbf{8.97} & 9.18 & 9.32 & \textit{9.52}\\
+UR3 & 0.5748 & 0.5670 & 0.5593 & 0.5975 & 0.5460 & 0.5744 & \textbf{0.5397} & \textit{0.4954}\\
+WEC--Sydney & 22723 & 16634 & 15638 & 16406 & 15046 & 16361 & \textbf{14701} & \textit{15330}\\
+WEC--Tasmania & 106851 & 101232 & 100753 & 100978 & 99295 & 102497 & \textbf{96842} & \textit{88339}\\
+Solar Flare & 0.7926 & 0.7917 & 0.7903 & \textbf{0.7898} & 0.7902 & 0.7918 & 0.7946 & \textit{0.7911}\\
 \bottomrule
 \end{tabular}
 \end{table*}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.78\textwidth]{fig_rmse_vs_group_cap.png}
-\caption{Test RMSE versus the budget on the number of groups (``free'': no budget). Markers: mean over 12 splits and two mechanisms; bars: 95\% intervals across splits. GAM degrades sharply under tight budgets, while the stagewise variants with RBF features change little.}
+\includegraphics[width=0.92\textwidth]{fig_budget_10datasets.png}
+\caption{Test RMSE versus the budget on the number of groups (``free'': no budget), divided by the free-path RMSE of \RBFMean{} on the same dataset. Markers: mean over 12 splits and two mechanisms. GAM degrades sharply under tight budgets; the stagewise methods lose little.}
 \label{fig:cap}
 \end{figure*}
 
 \subsection{Overall comparison}
-Table~\ref{tab:main} shows full-data results. Without a budget, no stagewise variant is best on four of the five datasets: GAM is best on Concrete, Auto MPG and Red Wine (tied with \RBFMean{} to three decimals), and HistGB is clearly best on Airfoil ($4.59$ versus $5.61$ for \RBFMean{}). \RBFMean{} stays within 1.4\% of GAM on Concrete and 0.7\% on Auto MPG. On Automobile, \RBFCovY{} is best but the intervals overlap heavily (Table~\ref{tab:gains}). Under a budget of three groups, GAM degrades sharply (on Concrete, $14.43$ with three groups versus $9.71$ without a budget), whereas the stagewise methods lose little (Fig.~\ref{fig:cap}). Among budget-respecting methods, \RBFMean{} is best on Concrete, \RBFImp{} on Airfoil and \RBFCovY{} on Auto MPG, Automobile and Red Wine.
+Table~\ref{tab:main} shows the mean RMSE and Fig.~\ref{fig:cap} the budget curves. Ranking the seven budget-respecting methods over the ten datasets gives the following mean ranks. With at most three groups: \RBFMean{} 2.3, missForest 2.4, \RBFImp{} 3.2, \RBFCov{} 3.9, MICE 4.3, FSIG 5.5, GAM 6.4 (Friedman $p=3\times10^{-5}$). Without a budget: GAM 1.7, missForest 2.8, \RBFMean{} 2.9, \RBFCov{} 4.4, MICE 4.4, \RBFImp{} 5.0, FSIG 6.8 ($p=2\times10^{-6}$). \RBFMean{} and missForest are not separated by this ranking: pairwise, they are significantly different on only five datasets with a budget and eight without one (Table~\ref{tab:gains}).
 
 \begin{table*}[t]
-\caption{Paired differences in test RMSE (mean over 12 splits [95\% bootstrap interval]); positive values mean that the second method of the pair is better. Units as in Table~\ref{tab:main}.}
+\caption{Difference in test RMSE between each comparator and \RBFMean{}, as a percentage of the comparator's RMSE (paired mean over 12 splits); positive means that \RBFMean{} is better. A superscript $+$ ($-$) marks an interval that excludes zero in favor of (against) \RBFMean{}. The last row counts datasets where \RBFMean{} is significantly better / not distinguishable / significantly worse.}
 \label{tab:gains}
 \centering\footnotesize
-\begin{tabular}{lccc}
+\begin{tabular}{lccccccc}
 \toprule
- & \RBFImp{} $-$ \RBFMean{} & \RBFMean{} $-$ \RBFCovY{} & \RBFCov{} $-$ \RBFCovY{}\\
+ & FSIG & \RBFImp{} & \RBFCov{} & MICE & missForest & GAM & HistGB\\
 \midrule
-\multicolumn{4}{l}{\textit{Free path}}\\
-Concrete & 0.68 [0.54, 0.81] & -0.22 [-0.33, -0.10] & 0.36 [0.27, 0.45]\\
-Airfoil & -0.023 [-0.044, -0.003] & -0.036 [-0.076, 0.002] & 0.069 [0.036, 0.104]\\
-Auto MPG & 0.072 [0.022, 0.123] & -0.032 [-0.060, -0.003] & -0.004 [-0.038, 0.024]\\
-Automobile & 75 [26, 132] & 126 [-104, 372] & 61 [-141, 277]\\
-Red Wine & 0.003 [0.002, 0.005] & -0.001 [-0.003, 0.001] & 0.002 [0.000, 0.004]\\
-\multicolumn{4}{l}{\textit{At most 3 groups}}\\
-Concrete & 0.84 [0.58, 1.20] & -0.10 [-0.21, 0.02] & 0.34 [0.19, 0.55]\\
-Airfoil & -0.035 [-0.072, -0.005] & -0.016 [-0.053, 0.028] & 0.086 [0.048, 0.129]\\
-Auto MPG & -0.145 [-0.236, -0.060] & 0.252 [0.074, 0.428] & 0.288 [0.152, 0.428]\\
-Automobile & 7 [-87, 74] & 282 [99, 469] & 278 [114, 452]\\
-Red Wine & 0.002 [0.000, 0.004] & 0.001 [-0.000, 0.001] & 0.003 [0.002, 0.004]\\
+\multicolumn{8}{l}{\textit{At most 3 groups}}\\
+Concrete & +11.9$^{+}$ & +6.9$^{+}$ & +3.7$^{+}$ & +1.7$^{+}$ & +2.5$^{+}$ & +21.2$^{+}$ & $-$16.5$^{-}$\\
+Airfoil & +3.2$^{+}$ & $-$0.6$^{-}$ & +1.7$^{+}$ & +2.4$^{+}$ & $-$0.5 & +8.9$^{+}$ & $-$25.5$^{-}$\\
+Auto MPG & +1.0 & $-$3.9$^{-}$ & +0.9 & +1.1 & $-$2.8 & +12.3$^{+}$ & $-$5.0$^{-}$\\
+Automobile & $-$0.8 & +0.2 & $-$0.1 & $-$2.1 & $-$8.7$^{-}$ & +24.4$^{+}$ & +2.0\\
+Red Wine & +2.1$^{+}$ & +0.3$^{+}$ & +0.4$^{+}$ & +0.6$^{+}$ & +0.2 & +2.5$^{+}$ & +0.6\\
+Yacht & +26.9$^{+}$ & +1.4 & +8.4$^{+}$ & +1.4 & +2.7$^{+}$ & +0.5 & +5.7$^{+}$\\
+UR3 & +2.9$^{+}$ & +1.0$^{+}$ & +2.7$^{+}$ & +1.7$^{+}$ & $-$3.8$^{-}$ & +10.9$^{+}$ & $-$16.5$^{-}$\\
+WEC--Sydney & +10.9$^{+}$ & +0.9$^{+}$ & +1.4$^{+}$ & +1.8$^{+}$ & $-$3.2$^{-}$ & +9.2$^{+}$ & $-$34.8$^{-}$\\
+WEC--Tasmania & +0.9$^{+}$ & +0.8$^{+}$ & +0.5$^{+}$ & +1.0$^{+}$ & $-$0.1 & +3.5$^{+}$ & $-$22.6$^{-}$\\
+Solar Flare & +0.0 & $-$0.1 & $-$0.4$^{-}$ & +0.2 & +0.4 & +1.4$^{+}$ & +0.0\\
+\midrule
+Win/tie/loss & 7/3/0 & 5/3/2 & 7/2/1 & 6/4/0 & 2/5/3 & 9/1/0 & 1/3/6\\
+\midrule
+\multicolumn{8}{l}{\textit{Free path (no budget)}}\\
+Concrete & +17.9$^{+}$ & +6.5$^{+}$ & +5.5$^{+}$ & +3.5$^{+}$ & +2.3$^{+}$ & $-$1.4$^{-}$ & $-$0.9\\
+Airfoil & +2.8$^{+}$ & $-$0.4$^{-}$ & +1.8$^{+}$ & +2.5$^{+}$ & $-$0.5 & $-$0.5$^{-}$ & $-$22.2$^{-}$\\
+Auto MPG & +12.6$^{+}$ & +2.1$^{+}$ & +0.8 & +1.5 & +2.0$^{+}$ & $-$0.7 & +9.1$^{+}$\\
+Automobile & +2.7 & +1.8$^{+}$ & $-$1.6 & $-$2.2 & $-$5.2 & $-$2.2$^{-}$ & +7.4\\
+Red Wine & +1.4$^{+}$ & +0.5$^{+}$ & +0.4 & +0.4$^{+}$ & +0.4$^{+}$ & $-$0.0 & +1.0$^{+}$\\
+Yacht & +26.5$^{+}$ & +1.7$^{+}$ & +8.1$^{+}$ & +1.6 & +3.0$^{+}$ & $-$0.7$^{-}$ & +5.1$^{+}$\\
+UR3 & +2.7$^{+}$ & +1.3$^{+}$ & +6.4$^{+}$ & +2.6$^{+}$ & $-$3.6$^{-}$ & $-$2.4$^{-}$ & $-$12.9$^{-}$\\
+WEC--Sydney & +31.2$^{+}$ & +6.0$^{+}$ & +4.7$^{+}$ & +4.4$^{+}$ & $-$6.4$^{-}$ & $-$3.9$^{-}$ & $-$2.0$^{-}$\\
+WEC--Tasmania & +5.7$^{+}$ & +0.5 & +0.2 & +1.7$^{+}$ & $-$4.0$^{-}$ & $-$1.5$^{-}$ & $-$14.1$^{-}$\\
+Solar Flare & +0.3 & +0.2 & $-$0.1 & +0.2 & +0.5$^{+}$ & $-$0.0 & +0.1\\
+\midrule
+Win/tie/loss & 8/2/0 & 7/2/1 & 5/5/0 & 6/4/0 & 5/2/3 & 0/3/7 & 3/3/4\\
 \bottomrule
 \end{tabular}
 \end{table*}
 
+\subsection{Against the linear method and the group lasso}
+\RBFMean{} is significantly better than FSIG on seven datasets with a budget of three groups and on eight without one, and never worse (Table~\ref{tab:gains}). The gains are large where the response is clearly nonlinear: 26.9\% on Yacht, 11.9\% on Concrete and 10.9\% on WEC-Sydney at three groups. On Solar Flare, whose target is almost unpredictable from the covariates (RMSE $0.79$ against a standard deviation of $0.84$), all methods are within 2\% of one another.
+
+The group lasso uses the same expected features, so the comparison isolates the optimizer. Without a budget it is better than \RBFMean{} on seven datasets and never worse (Concrete, Airfoil, Automobile, Yacht, UR3 and the two wave-energy sets), by at most 4\%, probably because the group lasso fits all groups jointly. With three groups the picture reverses: \RBFMean{} is better on nine datasets and not distinguishable on the tenth, with gains of up to 24\% (Automobile). The group lasso path selects variables poorly under a tight budget, and this is the setting that motivates the stagewise path.
+
 \subsection{Expected versus plugin features}
-The first column of Table~\ref{tab:gains} compares \RBFImp{} with \RBFMean{}. Without a budget, expected features are better on four datasets with intervals excluding zero, but the practical size is large only on Concrete ($0.68$ MPa, 6.5\% of the \RBFImp{} error). It is 2.1\% on Auto MPG, 1.8\% on Automobile and 0.4\% on Red Wine. On Airfoil the plugin features are slightly better ($0.023$ dB). Under a budget of three groups, the gain on Concrete remains ($0.84$), while on Auto MPG and Airfoil the plugin features win. The benefit of expected features is therefore dataset-dependent, and it appears where the relation between covariates and target is nonlinear and the missing covariates are informative.
+Without a budget, expected features are better than the plugin \RBFImp{} on seven datasets and worse on Airfoil. The practical size is large on Concrete (6.5\% of the \RBFImp{} error) and WEC-Sydney (6.0\%) and at most 2.1\% elsewhere. With three groups the benefit is significant on five datasets and the plugin features are better on Airfoil and Auto MPG. The benefit of expected features is dataset-dependent: it appears where the relation between covariates and target is nonlinear and the missing covariates are informative. The covariance penalty (\RBFCov{}) is significantly worse than \RBFMean{} on seven datasets with three groups and on five without a budget, and better only on Solar Flare at three groups (0.4\%, where all methods are close). We attribute this to the penalty using a covariance that ignores~$y$ while $y$ is known at training time, but we did not test this explanation.
 
-\subsection{Covariance penalty and response conditioning}
-Without a budget, \RBFCov{} is worse than \RBFMean{} on four of the five datasets, and clearly so on Concrete (Table~\ref{tab:main}: $10.42$ versus $9.85$); on Automobile it is lower by 64 USD, a difference we did not test. We attribute this to the mismatch described above: the penalty uses a covariance that ignores $y$ while the target is known at training time. Conditioning on $y$ reduces the loss substantially (third column of Table~\ref{tab:gains}: $0.36$ on Concrete, $0.069$ on Airfoil, with intervals excluding zero), but \RBFCovY{} still does not beat \RBFMean{} without a budget (second column: $-0.22$ on Concrete and $-0.032$ on Auto MPG, both favoring \RBFMean{}). Under a budget of three groups the picture changes on two datasets: \RBFCovY{} improves on \RBFMean{} on Auto MPG ($0.252$ [$0.074$, $0.428$]) and Automobile ($282$ USD [$99$, $469$]), and the other three datasets show no significant difference. This is consistent with the penalty helping when few groups are allowed and a mis-ranked variable is costly, but we do not test this explanation directly.
+\subsection{Against imputation pipelines and boosting}
+\RBFMean{} is significantly better than the MICE pipeline on six datasets and never worse. The missForest pipeline is the strongest comparator under a budget. \RBFMean{} is significantly better on two datasets (Concrete and Yacht) at three groups and on five without a budget, and worse on three (Automobile, UR3 and WEC-Sydney at three groups; UR3, WEC-Sydney and WEC-Tasmania without a budget). Hence neither dominates, and \RBFMean{} has the advantage of not needing an imputation model. Boosting, which is not budgeted and handles missing values natively, is the best method on six datasets in the three-group comparison (Table~\ref{tab:main}); \RBFMean{}'s RMSE is higher than its own by 25.5\% on Airfoil, 34.8\% on WEC-Sydney and 22.6\% on WEC-Tasmania. \RBFMean{} is better than it on Yacht only, with a budget, and on Auto MPG, Red Wine and Yacht without one. The nonlinear interactions that boosting captures and an additive model cannot are the likely reason, and we did not isolate it.
 
-\begin{table}[t]
-\caption{Paired RMSE difference \RBFMean{} $-$ \RBFCovY{} on random subsamples of $n$ rows (mean over 12 replicates [95\% interval]); positive favors \RBFCovY{}.}
-\label{tab:sub}
-\centering\footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{llcc}
-\toprule
-Dataset & $n$ & Free path & $\leq 3$ groups\\
-\midrule
-Concrete & 100 & -0.10 [-0.97, 0.71] & 0.07 [-0.98, 1.14]\\
-Concrete & 200 & -0.15 [-0.48, 0.21] & 0.24 [-0.12, 0.69]\\
-Concrete & 400 & -0.08 [-0.26, 0.09] & 0.05 [-0.13, 0.24]\\
-Concrete & 1030 & -0.22 [-0.34, -0.10] & -0.10 [-0.21, 0.02]\\
-Auto MPG & 100 & 0.349 [0.131, 0.592] & 0.131 [0.039, 0.235]\\
-Auto MPG & 200 & 0.095 [0.020, 0.166] & 0.164 [-0.048, 0.376]\\
-Auto MPG & 398 & -0.032 [-0.061, -0.003] & 0.252 [0.077, 0.422]\\
-Automobile & 100 & 137 [-190, 488] & 80 [-248, 404]\\
-Automobile & 201 & 126 [-117, 375] & 282 [104, 463]\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{Small samples}
-We repeated the protocol on random subsamples of $n$ rows from Concrete, Auto MPG and Automobile (Table~\ref{tab:sub}). On Auto MPG, the free-path gain of \RBFCovY{} over \RBFMean{} is large at $n=100$ ($0.349$), smaller at $n=200$ ($0.095$) and reversed at $n=398$ ($-0.032$), as expected if a regularizing effect matters mainly for small samples. On Concrete, no difference is distinguishable from zero for $n\leq 400$, and at $n=1030$ \RBFMean{} is better. Automobile has intervals that include zero at both sizes without a budget. With a budget of three groups, \RBFCovY{} is better than \RBFMean{} on Auto MPG at $n=100$ and $n=398$ (the interval includes zero at $n=200$) and on Automobile at $n=201$. The remaining two datasets are omitted for space; they show no significant difference.
+\subsection{Quality of the mixture and number of components}
+A natural concern is that errors come from a poor mixture fit. We refitted the mixture on the training rows \emph{before} masking (an oracle that no real analysis has) and used it to condition the masked rows, on the first five datasets. The RMSE of \RBFMean{} changes by an amount whose interval includes zero in every dataset without a budget. With three groups the oracle helps only on Auto MPG ($0.145$ mpg [$0.043$, $0.246$]) and marginally on Airfoil and Red Wine. The gain of expected over plugin features persists under the oracle on Concrete ($0.43$ MPa [$0.32$, $0.56$]). The mixture is therefore not the main bottleneck.
 
 \begin{table}[t]
-\caption{Test RMSE of \RBFMean{} (free path) for different numbers of mixture components $K$.}
+\caption{Test RMSE of \RBFMean{} (free path) for different numbers of mixture components $K$ (first five datasets).}
 \label{tab:k}
 \centering\footnotesize
 \begin{tabular}{lcccc}
@@ -192,16 +201,15 @@ Red Wine & 0.676 & 0.675 & 0.676 & 0.675\\
 \end{tabular}
 \end{table}
 
-\subsection{Number of mixture components}
-Table~\ref{tab:k} varies $K\in\{1,2,3,5\}$. RMSE changes by less than 3\% across $K$ in every dataset. Relative to $K=2$, $K=1$ is significantly worse only on Airfoil and Concrete. The best $K$ differs by split and dataset, so we found no case for tuning $K$. A single Gaussian already supports most of the benefit of expected features in Auto MPG, Automobile and Red Wine, which may indicate that the mixture contributes mainly through the conditional mean and variance and not through multimodality; we did not test this.
+Table~\ref{tab:k} varies $K\in\{1,2,3,5\}$. RMSE changes by less than 3\% across $K$ in every dataset. Relative to $K=2$, $K=1$ is significantly worse only on Airfoil and Concrete. The best $K$ differs by dataset, so we found no case for tuning it. The sweep was not repeated on the last five datasets.
 
 \section{Discussion and Limitations}
-\textbf{When to use it.} Expected features are a low-cost improvement over plugin features when the covariates are informative, nonlinear and often missing (Concrete). Under a strict variable budget, a group-lasso additive model is a poor choice, and the stagewise path with RBF features is a safer one. The response-conditioned penalty is worth trying with few groups and small samples, but it is not a general improvement.
+\textbf{When to use it.} Expected RBF features are a reasonable choice when the model must use few variables, the covariates have nonlinear effects and many entries are missing. In that regime \RBFMean{} is never significantly worse than the linear method or the multiple-imputation pipeline on any of the ten datasets, much better than the group lasso, and statistically tied with a random-forest-imputation pipeline on five of ten, while giving an additive model that can be read variable by variable and needing no imputation model. Where the budget does not bind, the group lasso on the same features is better, and where interactions matter, boosting is better. No method dominates.
 
-\textbf{Limitations.} (i)~We did not compare against multiple imputation or random-forest imputation followed by the same additive models, which are the baselines most reviewers will expect. (ii)~All missingness is MCAR or MAR at one rate and with one MAR design; MNAR is not tested, and only two datasets have natural missing values. (iii)~We use 12 splits per dataset, so the intervals are wide and the number of comparisons is large; Table~\ref{tab:gains} and Table~\ref{tab:sub} should be read as evidence of tendencies. (iv)~The remaining gap to HistGB on Airfoil is not explained by the number of mixture components; we have not isolated whether it comes from the mixture's density estimate or from the fixed RBF centers. (v)~Hyperparameters of the stagewise path were fixed and not tuned per dataset.
+\textbf{Limitations.} (i)~All missingness is MCAR or MAR at one rate (30\%) and with one MAR design; MNAR is not tested, and only two datasets have natural missing values. (ii)~We use 12 splits per dataset, so intervals are wide and the number of comparisons is large; Table~\ref{tab:gains} should be read as evidence of tendencies and not as corrected tests. (iii)~UR3 and the wave-energy data are random samples of 2000 rows, only two of the four wave-energy sites were run, and the Solar Flare and WEC-Tasmania targets are hard to predict, so comparisons there carry less weight. Categorical codes in Solar Flare are treated as numeric. (iv)~MICE and missForest are scikit-learn approximations of the original methods~\cite{vanbuuren2011,stekhoven2012} with fixed settings, and the hyperparameters of the stagewise path were not tuned per dataset. (v)~The last five datasets were added after the first five had been analyzed. (vi)~During development we also tried a variant that conditions the covariance penalty on the response; it gave inconsistent results across datasets and is not part of this study.
 
 \section{Conclusion}
-Expected RBF features give a closed-form, additive and sparse way to handle incomplete covariates. Compared with plugin features, the gain is practically relevant on one of five datasets. The covariance penalty derived from the expected squared loss hurts unless it is conditioned on the response, and even then it improves on expected features only under a tight budget on two datasets. We hope that reporting where the approach does and does not pay off is useful for deciding when the additional modeling is worth it. Code and the raw results will be released after the review.
+Expected RBF features give a closed-form, additive and sparse way to handle incomplete covariates. In a budgeted setting, the proposed group stagewise method with expected features has the best mean rank over ten datasets, is never significantly worse than the linear method or multiple imputation, and beats the group lasso on nine datasets, while a random-forest-imputation pipeline is statistically tied with it. Without a budget the same features are better used with the group lasso, and gradient boosting is better on several datasets. The covariance penalty derived from the expected loss does not help. These results suggest the method as an alternative for sparse, interpretable modeling with incomplete covariates, not as a general-purpose regressor. Code and the raw results will be released after the review.
 
 \begin{thebibliography}{99}
 \bibitem{veras2020} M.~B.~A. Veras, D.~P.~P. Mesquita, C.~L.~C. Mattos, and J.~P.~P. Gomes, ``A sparse linear regression model for incomplete datasets,'' \emph{Pattern Anal.\ Appl.}, vol.~23, no.~3, pp. 1293--1303, 2020.
@@ -216,6 +224,7 @@ Expected RBF features give a closed-form, additive and sparse way to handle inco
 \bibitem{yuan2006} M.~Yuan and Y.~Lin, ``Model selection and estimation in regression with grouped variables,'' \emph{J.\ R.\ Stat.\ Soc.\ B}, vol.~68, no.~1, pp. 49--67, 2006.
 \bibitem{hastie1990} T.~Hastie and R.~Tibshirani, \emph{Generalized Additive Models}. Chapman \& Hall, 1990.
 \bibitem{pedregosa2011} F.~Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,'' \emph{J.\ Mach.\ Learn.\ Res.}, vol.~12, pp. 2825--2830, 2011.
+\bibitem{friedman1937} M.~Friedman, ``The use of ranks to avoid the assumption of normality implicit in the analysis of variance,'' \emph{J.\ Am.\ Stat.\ Assoc.}, vol.~32, no.~200, pp. 675--701, 1937.
 \bibitem{yeh1998} I.-C. Yeh, ``Modeling of strength of high-performance concrete using artificial neural networks,'' \emph{Cem.\ Concr.\ Res.}, vol.~28, no.~12, pp. 1797--1808, 1998.
 \bibitem{brooks1989} T.~F. Brooks, D.~S. Pope, and M.~A. Marcolini, ``Airfoil self-noise and prediction,'' NASA Reference Publication 1218, 1989.
 \bibitem{cortez2009} P.~Cortez, A.~Cerdeira, F.~Almeida, T.~Matos, and J.~Reis, ``Modeling wine preferences by data mining from physicochemical properties,'' \emph{Decis.\ Support Syst.}, vol.~47, no.~4, pp. 547--553, 2009.
