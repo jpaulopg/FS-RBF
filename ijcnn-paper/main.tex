@@ -1,0 +1,225 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{cite}
+\usepackage{textcomp}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Cov}{\mathrm{Cov}}
+\newcommand{\RBFMean}{RBF-Mean}
+\newcommand{\RBFImp}{RBF-Imp}
+\newcommand{\RBFCov}{RBF-Cov}
+\newcommand{\RBFCovY}{RBF-CovY}
+
+\begin{document}
+
+\title{Sparse Additive Regression with Expected Radial-Basis Features for Incomplete Covariates under a Variable Budget}
+
+\author{\IEEEauthorblockN{Anonymous Authors}
+\IEEEauthorblockA{Anonymous Institution\\
+Anonymous City, Country\\
+anonymous@example.org}}
+
+\maketitle
+
+\begin{abstract}
+Sparse regression with missing covariates is usually handled by imputing first and selecting variables afterwards, which hides the uncertainty of the imputation from the selection step. We study a nonlinear, additive extension of forward stagewise regression for incomplete data in which each variable is represented by a group of Gaussian radial-basis functions whose \emph{expected} activations are available in closed form under a Gaussian mixture model of the covariates. The expected squared loss splits into a term that uses the expected features and a covariance penalty that grows with missingness. We evaluate plugin features, expected features, the penalized loss and a variant that conditions on the response, under a fixed budget of groups, on five tabular regression datasets with MCAR and MAR missingness, 12 paired splits and paired bootstrap intervals. Expected features beat imputed features by a practically relevant margin on one dataset (6.5\% on Concrete) and by about 2\% or less elsewhere. The covariance penalty does not help, and conditioning it on the response removes most of its loss. Under a budget of three groups, the response-conditioned variant improves on expected features on two of the five datasets. The number of mixture components has little effect. We report where the approach does not pay off.
+\end{abstract}
+
+\begin{IEEEkeywords}
+missing data, sparse regression, forward stagewise, radial basis functions, Gaussian mixture models, additive models
+\end{IEEEkeywords}
+
+\section{Introduction}
+Real regression datasets often have missing covariates, and in many applications the model must also be sparse: only a few variables can be measured at deployment, or the model has to be inspected by a domain expert. The common pipeline imputes the missing entries and then runs a variable selection method. This treats imputed values as observed and ignores how uncertain they are, and the selection step cannot tell a well-measured variable from one that is mostly reconstructed.
+
+Forward stagewise regression for incomplete data with a Gaussian mixture model (FSIG)~\cite{veras2020} addressed this for linear models. It replaces the sufficient statistics of the stagewise procedure by their expectations under a mixture fitted to the incomplete covariates. The model is linear in the covariates, so it cannot represent the nonlinear effects that dominate several tabular benchmarks.
+
+This paper asks a narrower question than ``which method is best''. \emph{Given a fixed budget of variables, which representation of the incomplete covariates gives the best sparse additive model?} We represent each variable by a group of Gaussian radial-basis functions (RBFs). Under a Gaussian mixture model (GMM) of the covariates, the expectation of each RBF given the observed entries has a closed form, so the groups can be used inside a group forward stagewise procedure. The expected squared loss then decomposes into a fit term on expected features and a covariance penalty. We compare four representations (plugin, expected, expected with the covariance penalty, and expected with the penalty conditioned on the response) against a linear baseline, a group-lasso additive model and gradient boosting.
+
+We make three contributions. (i)~We give the closed-form expected RBF features and the resulting loss decomposition, together with a response-conditioned variant for which the penalized loss is the exact expected loss. (ii)~We provide a paired evaluation protocol with budget curves, a small-sample experiment and a sweep over the number of mixture components. (iii)~We report results that are mostly modest: the gains are concentrated in few datasets, the covariance penalty hurts, and the response-conditioned variant pays off only under a tight budget. We state clearly where the approach does not beat standard alternatives.
+
+\section{Related Work}
+\textbf{Missing data.} Missingness mechanisms (MCAR, MAR, MNAR) follow Rubin~\cite{rubin1976}; see Little and Rubin~\cite{little2019} for the standard treatment. Multiple imputation by chained equations~\cite{vanbuuren2011} and random-forest imputation~\cite{stekhoven2012} are the usual impute-then-fit baselines. Fitting a mixture model by EM on the observed entries and predicting from the resulting conditional distributions goes back to Ghahramani and Jordan~\cite{ghahramani1994}.
+
+\textbf{Learning with uncertain inputs.} Smola et al.\ define kernels that integrate over missing variables~\cite{smola2005}. Our expected RBF features follow the same idea for a finite set of basis functions, which keeps the model additive and sparse.
+
+\textbf{Sparse regression.} LARS and forward stagewise regression~\cite{efron2004,hastie2007} build a sparse path by small updates, and the group lasso~\cite{yuan2006} selects whole groups of coefficients, which is how additive models select variables~\cite{hastie1990}. FSIG~\cite{veras2020} is the linear, incomplete-data stagewise method that we extend.
+
+\section{Method}
+\subsection{Setting and mixture model}
+Let $x\in\mathbb{R}^p$ be a covariate vector with observed index set $o$ and missing set $m$, and let $y\in\mathbb{R}$ be the response. Covariates are standardized with training statistics. A GMM $p(x)=\sum_{k=1}^{K}\pi_k\mathcal{N}(x;\mu_k,\Sigma_k)$ with full covariances is fitted by EM on the observed entries of the training rows. Given $x_o$, component $k$ has posterior responsibility $r_{k}$ and the missing entries follow $\mathcal{N}(m_k,S_k)$ with the usual Gaussian conditional moments. We write $m_{kj}$ and $s^2_{kj}$ for the conditional mean and variance of coordinate $j$ in component $k$ (zero variance and $m_{kj}=x_j$ if $j$ is observed).
+
+\subsection{Expected RBF features}
+Variable $j$ is represented by $L$ Gaussian RBFs $\phi_c(x_j)=\exp\{-(x_j-c)^2/(2h^2)\}$ with centers $c\in\{-2,-1,0,1,2\}$ and a bandwidth $h$ chosen on a validation set from $\{0.6,1.2\}$. The expectation given $x_o$ is
+\begin{equation}
+\E[\phi_c(x_j)\mid x_o]=\sum_{k}r_k\sqrt{\tfrac{h^2}{h^2+s_{kj}^2}}\exp\!\Big\{-\tfrac{(m_{kj}-c)^2}{2(h^2+s_{kj}^2)}\Big\}.
+\label{eq:erbf}
+\end{equation}
+We checked Eq.~\eqref{eq:erbf} against Monte Carlo (maximum absolute difference $0.0054$). Stacking the $L$ values of each variable gives a feature vector $\mu_i\in\mathbb{R}^{pL}$ per row; the $L$ columns of one variable form a group. The \emph{plugin} alternative, \RBFImp{}, evaluates $\phi_c$ at the conditional-mean imputation instead.
+
+\subsection{Loss decomposition and covariance penalty}
+For a linear function $f(x)=\beta^\top\phi(x)$ with random features $\phi$ given $x_o$,
+\begin{equation}
+\E\big[(y-\beta^\top\phi)^2\mid x_o\big]=(y-\beta^\top\mu_i)^2+\beta^\top C_i\beta,
+\label{eq:loss}
+\end{equation}
+where $\mu_i=\E[\phi\mid x_o]$ and $C_i=\Cov(\phi\mid x_o)$, assuming $y$ is fixed. We estimate $C_i$ by 128 Monte Carlo draws per row and component and the law of total covariance. We use the objective
+\begin{equation}
+\mathcal{L}_\gamma(\beta)=\frac{1}{2n}\sum_i\Big[(y_i-\beta^\top\mu_i)^2+\gamma\,\beta^\top C_i\beta\Big],
+\end{equation}
+with $\gamma=0$ for \RBFMean{} and $\gamma=1$ for \RBFCov{}. The penalty shrinks coefficients of variables that are often missing. For a single feature observed with probability $q$ we verified numerically that the fitted coefficient at $\gamma=1$ is $q$ times the one at $\gamma=0$ ($0.800$, $0.502$, $0.300$ for $q=0.8,0.5,0.3$).
+
+\subsection{Conditioning on the response}
+Eq.~\eqref{eq:loss} treats $x_m$ as independent of $y$ given $x_o$, but at training time $y_i$ is known and correlated with the missing entries. \RBFCovY{} fits a GMM on $(x,y)$ and uses $\mu_i^y=\E[\phi\mid x_o,y_i]$ and $C_i^y=\Cov(\phi\mid x_o,y_i)$ in training. With $\gamma=1$ the objective is then the exact expected squared loss under the model. Validation and test rows are conditioned on $x_o$ only, since $y$ is not available.
+
+\subsection{Group stagewise path under a budget}
+Features are standardized, and $G_\gamma=(M^\top M+\gamma\sum_iC_i)/n$ and $s=M^\top y/n$, where $M$ stacks the $\mu_i$. Starting at $\beta=0$, we repeat 400 times: compute the residual $r=s-G_\gamma\beta$, select the group $g$ with the largest $\|r_g\|$, and update $\beta_g\leftarrow\beta_g+\eta\,r_g/\|r_g\|$ with $\eta=0.02$. The path is stored every 5 steps. A \emph{budget} $B$ restricts the path to at most $B$ active groups; \emph{free} means no restriction. The model is the path point with the lowest validation RMSE among those that respect the budget. The linear baseline FSIG uses the same GMM and the same procedure on the expected linear features and the penalty with $\gamma=1$. GAM is a group lasso on the \RBFMean{} features, solved by accelerated proximal gradient over 22 values of $\lambda$ (null model included), with the budget applied to the $\lambda$ path. HistGB is scikit-learn's histogram gradient boosting~\cite{pedregosa2011} with native handling of missing values (depth in $\{2,4,6\}$, up to 200 trees, learning rate 0.06, chosen on validation). It cannot be restricted to a budget and is shown as a reference.
+
+\section{Experimental Protocol}
+\textbf{Data.} Concrete compressive strength~\cite{yeh1998} ($n=1030$, $p=8$), Airfoil self-noise~\cite{brooks1989} ($1503$, $5$), Auto MPG ($398$, 6 numeric covariates), Automobile (201 rows with a price, 15 numeric covariates, price as target, natural missing values kept) and Red Wine quality~\cite{cortez2009} ($1599$, $11$). The Auto MPG, Automobile and Red Wine data come from the UCI repository~\cite{dua2019}.
+
+\textbf{Missingness.} Entries are removed at a 30\% rate on top of any natural missing values, under MCAR and under MAR. Under MAR, the first covariate is always observed and the probability that any other entry is missing is a logistic function of it, calibrated to the target rate (slope 1.3). Masks apply to training, validation and test rows alike. Results average the two mechanisms.
+
+\textbf{Splits and statistics.} We use 12 paired random splits (60/20/20) per dataset, with the same split, mask and mixture model for every method. Covariates are standardized with training statistics, and RMSE is reported in the original units of the target. Differences between methods are summarized as the mean over splits with a 95\% percentile bootstrap interval (4000 resamples of the 12 paired differences). The default is $K=2$ mixture components.
+
+\section{Results}
+\begin{table*}[t]
+\caption{Test RMSE (mean of 12 splits; MCAR and MAR at 30\%), full datasets. Best value per row in bold. HistGB cannot be restricted to a variable budget and is a reference. Units: MPa (Concrete), dB (Airfoil), mpg (Auto MPG), USD (Automobile), quality points (Red Wine).}
+\label{tab:main}
+\centering\footnotesize
+\begin{tabular}{lccccccc}
+\toprule
+ & FSIG & \RBFImp{} & \RBFMean{} & \RBFCov{} & \RBFCovY{} & GAM & HistGB\\
+\midrule
+\multicolumn{8}{l}{\textit{Free path}}\\
+Concrete & 11.99 & 10.53 & 9.85 & 10.42 & 10.06 & \textbf{9.71} & 9.76\\
+Airfoil & 5.77 & 5.59 & 5.61 & 5.72 & 5.65 & 5.59 & \textbf{4.59}\\
+Auto MPG & 3.84 & 3.43 & 3.35 & 3.38 & 3.39 & \textbf{3.33} & 3.69\\
+Automobile & 4149 & 4114 & 4039 & 3975 & \textbf{3913} & 3953 & 4363\\
+Red Wine & 0.685 & 0.678 & 0.675 & 0.678 & 0.676 & \textbf{0.675} & 0.682\\
+\multicolumn{8}{l}{\textit{At most 3 groups}}\\
+Concrete & 12.90 & 12.21 & 11.37 & 11.80 & 11.47 & 14.43 & \textbf{9.76}\\
+Airfoil & 5.95 & 5.72 & 5.76 & 5.86 & 5.78 & 6.32 & \textbf{4.59}\\
+Auto MPG & 3.91 & 3.73 & 3.88 & 3.91 & \textbf{3.62} & 4.42 & 3.69\\
+Automobile & 4244 & 4284 & 4278 & 4274 & \textbf{3996} & 5662 & 4363\\
+Red Wine & 0.692 & 0.680 & 0.678 & 0.681 & \textbf{0.677} & 0.695 & 0.682\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{fig_rmse_vs_group_cap.png}
+\caption{Test RMSE versus the budget on the number of groups (``free'': no budget). Markers: mean over 12 splits and two mechanisms; bars: 95\% intervals across splits. GAM degrades sharply under tight budgets, while the stagewise variants with RBF features change little.}
+\label{fig:cap}
+\end{figure*}
+
+\subsection{Overall comparison}
+Table~\ref{tab:main} shows full-data results. Without a budget, no stagewise variant is best on four of the five datasets: GAM is best on Concrete, Auto MPG and Red Wine (tied with \RBFMean{} to three decimals), and HistGB is clearly best on Airfoil ($4.59$ versus $5.61$ for \RBFMean{}). \RBFMean{} stays within 1.4\% of GAM on Concrete and 0.7\% on Auto MPG. On Automobile, \RBFCovY{} is best but the intervals overlap heavily (Table~\ref{tab:gains}). Under a budget of three groups, GAM degrades sharply (on Concrete, $14.43$ with three groups versus $9.71$ without a budget), whereas the stagewise methods lose little (Fig.~\ref{fig:cap}). Among budget-respecting methods, \RBFMean{} is best on Concrete, \RBFImp{} on Airfoil and \RBFCovY{} on Auto MPG, Automobile and Red Wine.
+
+\begin{table*}[t]
+\caption{Paired differences in test RMSE (mean over 12 splits [95\% bootstrap interval]); positive values mean that the second method of the pair is better. Units as in Table~\ref{tab:main}.}
+\label{tab:gains}
+\centering\footnotesize
+\begin{tabular}{lccc}
+\toprule
+ & \RBFImp{} $-$ \RBFMean{} & \RBFMean{} $-$ \RBFCovY{} & \RBFCov{} $-$ \RBFCovY{}\\
+\midrule
+\multicolumn{4}{l}{\textit{Free path}}\\
+Concrete & 0.68 [0.54, 0.81] & -0.22 [-0.33, -0.10] & 0.36 [0.27, 0.45]\\
+Airfoil & -0.023 [-0.044, -0.003] & -0.036 [-0.076, 0.002] & 0.069 [0.036, 0.104]\\
+Auto MPG & 0.072 [0.022, 0.123] & -0.032 [-0.060, -0.003] & -0.004 [-0.038, 0.024]\\
+Automobile & 75 [26, 132] & 126 [-104, 372] & 61 [-141, 277]\\
+Red Wine & 0.003 [0.002, 0.005] & -0.001 [-0.003, 0.001] & 0.002 [0.000, 0.004]\\
+\multicolumn{4}{l}{\textit{At most 3 groups}}\\
+Concrete & 0.84 [0.58, 1.20] & -0.10 [-0.21, 0.02] & 0.34 [0.19, 0.55]\\
+Airfoil & -0.035 [-0.072, -0.005] & -0.016 [-0.053, 0.028] & 0.086 [0.048, 0.129]\\
+Auto MPG & -0.145 [-0.236, -0.060] & 0.252 [0.074, 0.428] & 0.288 [0.152, 0.428]\\
+Automobile & 7 [-87, 74] & 282 [99, 469] & 278 [114, 452]\\
+Red Wine & 0.002 [0.000, 0.004] & 0.001 [-0.000, 0.001] & 0.003 [0.002, 0.004]\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Expected versus plugin features}
+The first column of Table~\ref{tab:gains} compares \RBFImp{} with \RBFMean{}. Without a budget, expected features are better on four datasets with intervals excluding zero, but the practical size is large only on Concrete ($0.68$ MPa, 6.5\% of the \RBFImp{} error). It is 2.1\% on Auto MPG, 1.8\% on Automobile and 0.4\% on Red Wine. On Airfoil the plugin features are slightly better ($0.023$ dB). Under a budget of three groups, the gain on Concrete remains ($0.84$), while on Auto MPG and Airfoil the plugin features win. The benefit of expected features is therefore dataset-dependent, and it appears where the relation between covariates and target is nonlinear and the missing covariates are informative.
+
+\subsection{Covariance penalty and response conditioning}
+Without a budget, \RBFCov{} is worse than \RBFMean{} on four of the five datasets, and clearly so on Concrete (Table~\ref{tab:main}: $10.42$ versus $9.85$); on Automobile it is lower by 64 USD, a difference we did not test. We attribute this to the mismatch described above: the penalty uses a covariance that ignores $y$ while the target is known at training time. Conditioning on $y$ reduces the loss substantially (third column of Table~\ref{tab:gains}: $0.36$ on Concrete, $0.069$ on Airfoil, with intervals excluding zero), but \RBFCovY{} still does not beat \RBFMean{} without a budget (second column: $-0.22$ on Concrete and $-0.032$ on Auto MPG, both favoring \RBFMean{}). Under a budget of three groups the picture changes on two datasets: \RBFCovY{} improves on \RBFMean{} on Auto MPG ($0.252$ [$0.074$, $0.428$]) and Automobile ($282$ USD [$99$, $469$]), and the other three datasets show no significant difference. This is consistent with the penalty helping when few groups are allowed and a mis-ranked variable is costly, but we do not test this explanation directly.
+
+\begin{table}[t]
+\caption{Paired RMSE difference \RBFMean{} $-$ \RBFCovY{} on random subsamples of $n$ rows (mean over 12 replicates [95\% interval]); positive favors \RBFCovY{}.}
+\label{tab:sub}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llcc}
+\toprule
+Dataset & $n$ & Free path & $\leq 3$ groups\\
+\midrule
+Concrete & 100 & -0.10 [-0.97, 0.71] & 0.07 [-0.98, 1.14]\\
+Concrete & 200 & -0.15 [-0.48, 0.21] & 0.24 [-0.12, 0.69]\\
+Concrete & 400 & -0.08 [-0.26, 0.09] & 0.05 [-0.13, 0.24]\\
+Concrete & 1030 & -0.22 [-0.34, -0.10] & -0.10 [-0.21, 0.02]\\
+Auto MPG & 100 & 0.349 [0.131, 0.592] & 0.131 [0.039, 0.235]\\
+Auto MPG & 200 & 0.095 [0.020, 0.166] & 0.164 [-0.048, 0.376]\\
+Auto MPG & 398 & -0.032 [-0.061, -0.003] & 0.252 [0.077, 0.422]\\
+Automobile & 100 & 137 [-190, 488] & 80 [-248, 404]\\
+Automobile & 201 & 126 [-117, 375] & 282 [104, 463]\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Small samples}
+We repeated the protocol on random subsamples of $n$ rows from Concrete, Auto MPG and Automobile (Table~\ref{tab:sub}). On Auto MPG, the free-path gain of \RBFCovY{} over \RBFMean{} is large at $n=100$ ($0.349$), smaller at $n=200$ ($0.095$) and reversed at $n=398$ ($-0.032$), as expected if a regularizing effect matters mainly for small samples. On Concrete, no difference is distinguishable from zero for $n\leq 400$, and at $n=1030$ \RBFMean{} is better. Automobile has intervals that include zero at both sizes without a budget. With a budget of three groups, \RBFCovY{} is better than \RBFMean{} on Auto MPG at $n=100$ and $n=398$ (the interval includes zero at $n=200$) and on Automobile at $n=201$. The remaining two datasets are omitted for space; they show no significant difference.
+
+\begin{table}[t]
+\caption{Test RMSE of \RBFMean{} (free path) for different numbers of mixture components $K$.}
+\label{tab:k}
+\centering\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+ & $K=1$ & $K=2$ & $K=3$ & $K=5$\\
+\midrule
+Concrete & 9.97 & 9.85 & 9.77 & 9.95\\
+Airfoil & 5.68 & 5.61 & 5.61 & 5.64\\
+Auto MPG & 3.36 & 3.35 & 3.35 & 3.33\\
+Automobile & 3968 & 4039 & 4057 & 4082\\
+Red Wine & 0.676 & 0.675 & 0.676 & 0.675\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Number of mixture components}
+Table~\ref{tab:k} varies $K\in\{1,2,3,5\}$. RMSE changes by less than 3\% across $K$ in every dataset. Relative to $K=2$, $K=1$ is significantly worse only on Airfoil and Concrete. The best $K$ differs by split and dataset, so we found no case for tuning $K$. A single Gaussian already supports most of the benefit of expected features in Auto MPG, Automobile and Red Wine, which may indicate that the mixture contributes mainly through the conditional mean and variance and not through multimodality; we did not test this.
+
+\section{Discussion and Limitations}
+\textbf{When to use it.} Expected features are a low-cost improvement over plugin features when the covariates are informative, nonlinear and often missing (Concrete). Under a strict variable budget, a group-lasso additive model is a poor choice, and the stagewise path with RBF features is a safer one. The response-conditioned penalty is worth trying with few groups and small samples, but it is not a general improvement.
+
+\textbf{Limitations.} (i)~We did not compare against multiple imputation or random-forest imputation followed by the same additive models, which are the baselines most reviewers will expect. (ii)~All missingness is MCAR or MAR at one rate and with one MAR design; MNAR is not tested, and only two datasets have natural missing values. (iii)~We use 12 splits per dataset, so the intervals are wide and the number of comparisons is large; Table~\ref{tab:gains} and Table~\ref{tab:sub} should be read as evidence of tendencies. (iv)~The remaining gap to HistGB on Airfoil is not explained by the number of mixture components; we have not isolated whether it comes from the mixture's density estimate or from the fixed RBF centers. (v)~Hyperparameters of the stagewise path were fixed and not tuned per dataset.
+
+\section{Conclusion}
+Expected RBF features give a closed-form, additive and sparse way to handle incomplete covariates. Compared with plugin features, the gain is practically relevant on one of five datasets. The covariance penalty derived from the expected squared loss hurts unless it is conditioned on the response, and even then it improves on expected features only under a tight budget on two datasets. We hope that reporting where the approach does and does not pay off is useful for deciding when the additional modeling is worth it. Code and the raw results will be released after the review.
+
+\begin{thebibliography}{99}
+\bibitem{veras2020} M.~B.~A. Veras, D.~P.~P. Mesquita, C.~L.~C. Mattos, and J.~P.~P. Gomes, ``A sparse linear regression model for incomplete datasets,'' \emph{Pattern Anal.\ Appl.}, vol.~23, no.~3, pp. 1293--1303, 2020.
+\bibitem{rubin1976} D.~B. Rubin, ``Inference and missing data,'' \emph{Biometrika}, vol.~63, no.~3, pp. 581--592, 1976.
+\bibitem{little2019} R.~J.~A. Little and D.~B. Rubin, \emph{Statistical Analysis with Missing Data}, 3rd~ed. Wiley, 2019.
+\bibitem{vanbuuren2011} S.~van Buuren and K.~Groothuis-Oudshoorn, ``mice: Multivariate imputation by chained equations in R,'' \emph{J.\ Stat.\ Softw.}, vol.~45, no.~3, pp. 1--67, 2011.
+\bibitem{stekhoven2012} D.~J. Stekhoven and P.~B{\"u}hlmann, ``MissForest---non-parametric missing value imputation for mixed-type data,'' \emph{Bioinformatics}, vol.~28, no.~1, pp. 112--118, 2012.
+\bibitem{ghahramani1994} Z.~Ghahramani and M.~I. Jordan, ``Supervised learning from incomplete data via an EM approach,'' in \emph{Adv.\ Neural Inf.\ Process.\ Syst.~6}, 1994, pp. 120--127.
+\bibitem{smola2005} A.~J. Smola, S.~V.~N. Vishwanathan, and T.~Hofmann, ``Kernel methods for missing variables,'' in \emph{Proc.\ AISTATS}, 2005, pp. 325--332.
+\bibitem{efron2004} B.~Efron, T.~Hastie, I.~Johnstone, and R.~Tibshirani, ``Least angle regression,'' \emph{Ann.\ Stat.}, vol.~32, no.~2, pp. 407--499, 2004.
+\bibitem{hastie2007} T.~Hastie, J.~Taylor, R.~Tibshirani, and G.~Walther, ``Forward stagewise regression and the monotone lasso,'' \emph{Electron.\ J.\ Stat.}, vol.~1, pp. 1--29, 2007.
+\bibitem{yuan2006} M.~Yuan and Y.~Lin, ``Model selection and estimation in regression with grouped variables,'' \emph{J.\ R.\ Stat.\ Soc.\ B}, vol.~68, no.~1, pp. 49--67, 2006.
+\bibitem{hastie1990} T.~Hastie and R.~Tibshirani, \emph{Generalized Additive Models}. Chapman \& Hall, 1990.
+\bibitem{pedregosa2011} F.~Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,'' \emph{J.\ Mach.\ Learn.\ Res.}, vol.~12, pp. 2825--2830, 2011.
+\bibitem{yeh1998} I.-C. Yeh, ``Modeling of strength of high-performance concrete using artificial neural networks,'' \emph{Cem.\ Concr.\ Res.}, vol.~28, no.~12, pp. 1797--1808, 1998.
+\bibitem{brooks1989} T.~F. Brooks, D.~S. Pope, and M.~A. Marcolini, ``Airfoil self-noise and prediction,'' NASA Reference Publication 1218, 1989.
+\bibitem{cortez2009} P.~Cortez, A.~Cerdeira, F.~Almeida, T.~Matos, and J.~Reis, ``Modeling wine preferences by data mining from physicochemical properties,'' \emph{Decis.\ Support Syst.}, vol.~47, no.~4, pp. 547--553, 2009.
+\bibitem{dua2019} D.~Dua and C.~Graff, ``UCI machine learning repository,'' University of California, Irvine, 2019. [Online]. Available: http://archive.ics.uci.edu/ml
+\end{thebibliography}
+
+\end{document}
